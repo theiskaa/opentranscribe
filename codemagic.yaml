@@ -29,7 +29,7 @@ workflows:
       # ios_signing block only fetches pre-existing ones). fetch-signing-files
       # --create mints the distribution certificate and App Store profile using
       # the CERTIFICATE_PRIVATE_KEY env var (from the app_secrets group).
-      flutter: &flutter_version 3.44.4 # one pin for both workflows; matches channel custom_stable
+      flutter: &flutter_version 3.50.0 # one pin for both workflows; pubspec requires >=3.50.0
       xcode: latest
     # No automatic triggering: this workflow is started ON DEMAND from the
     # Codemagic UI ("Start new build" -> pick this workflow + the main branch).
