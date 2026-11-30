@@ -89,6 +89,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeSetupChangeEngine => '엔진 변경';
 
   @override
+  String get homeNavigation => '홈';
+
+  @override
   String get homeSetupRecord => '아래로 당기거나 파형을 탭해 첫 기록을 녹음해 보세요.';
 
   @override
@@ -1425,7 +1428,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get recordButton => '새 항목';
 
   @override
-  String get recordCloseButton => '취소';
+  String get recordCloseButton => '닫기';
 
   @override
   String get recordRestartButton => '다시 시작';
@@ -1538,4 +1541,19 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get continueEntryBusy => '이 항목은 아직 전사 중입니다.';
+
+  @override
+  String get settingsButton => '설정';
+
+  @override
+  String get appearanceModeButton => '화면 모드';
+
+  @override
+  String get sheetCloseButton => '닫기';
+
+  @override
+  String get duoJournalToday => '오늘';
+
+  @override
+  String get duoJournalYesterday => '어제';
 }

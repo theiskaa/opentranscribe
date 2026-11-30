@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:opentranscribe/core/theming/app_dimens.dart';
+import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/core/theming/app_motion.dart';
 import 'package:opentranscribe/core/theming/component_themes.dart';
 import 'package:opentranscribe/core/theming/contrast.dart';
@@ -46,6 +47,7 @@ final class AppTheme {
     required this.sheet,
     required this.reflectionCard,
     required this.scrubber,
+    required this.duo,
     this.motion = const AppMotion(),
   });
 
@@ -86,6 +88,7 @@ final class AppTheme {
     ReflectionCardTheme? reflectionCard,
     ScrubberTheme? scrubber,
     AppMotion motion = const AppMotion(),
+    DuoTheme? duo,
   }) {
     return AppTheme(
       brightness: brightness,
@@ -191,6 +194,15 @@ final class AppTheme {
             waveRemaining: text.withValues(alpha: 0.16),
             segmentColor: text,
             activeSegmentHighlight: text.withValues(alpha: 0.12),
+          ),
+      duo:
+          duo ??
+          DuoTheme.fromBase(
+            brightness: brightness,
+            background: background,
+            text: text,
+            accent: accent,
+            hairline: hairline,
           ),
       diff:
           diff ??
@@ -324,6 +336,8 @@ final class AppTheme {
   final ReflectionCardTheme reflectionCard;
   final ScrubberTheme scrubber;
   final AppMotion motion;
+
+  final DuoTheme duo;
 
   /// Proper white, neutral grays, ink black.
   static final defaultLight = AppTheme.fromBase(

@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/services.dart' show TextCapitalization, TextInputAction;
 import 'package:flutter/widgets.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
+import 'package:opentranscribe/core/theming/duo_theme.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
+import 'package:opentranscribe/view/widgets/duo_detail_swap.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -26,6 +31,7 @@ import 'package:opentranscribe/core/utils/haptics.dart';
 import 'package:opentranscribe/l10n/generated/app_localizations.dart';
 import 'package:opentranscribe/view/layouts/entry/components/entry_bar_line.dart';
 import 'package:opentranscribe/view/layouts/entry/components/entry_export_menu.dart';
+import 'package:opentranscribe/view/layouts/entry/components/entry_hint_placement.dart';
 import 'package:opentranscribe/view/layouts/entry/components/revision_history_sheet.dart';
 import 'package:opentranscribe/view/layouts/entry/components/transcribe_error_sheet.dart';
 import 'package:opentranscribe/view/layouts/entry/components/wave_player.dart';
@@ -37,7 +43,10 @@ import 'package:opentranscribe/view/widgets/error_pill.dart';
 import 'package:opentranscribe/view/widgets/app_icon.dart';
 import 'package:opentranscribe/view/widgets/app_dropdown.dart';
 import 'package:opentranscribe/view/widgets/editable_prose.dart';
+import 'package:opentranscribe/view/widgets/edit_continuity.dart';
 import 'package:opentranscribe/view/widgets/app_top_bar.dart';
+import 'package:opentranscribe/view/widgets/page_bar_scope.dart';
+import 'package:opentranscribe/view/widgets/glass_icon_button.dart';
 import 'package:opentranscribe/view/widgets/export_l10n.dart';
 import 'package:opentranscribe/view/widgets/exporter_marks.dart';
 import 'package:opentranscribe/view/widgets/formatting.dart';
@@ -45,7 +54,26 @@ import 'package:opentranscribe/view/widgets/locale_names.dart';
 import 'package:opentranscribe/view/widgets/glass_fab.dart';
 import 'package:opentranscribe/view/widgets/hint_callout.dart';
 import 'package:opentranscribe/view/widgets/ink_forecast.dart';
+import 'package:opentranscribe/view/widgets/safe_sides.dart';
 import 'package:opentranscribe/view/widgets/selectable_prose.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/view/widgets/side_column.dart';
+
+/// The entry route's page: [EntryDetailScreen] under the Duo's swap from one
+/// entry to the next ([DuoDetailSwap]).
+class EntryDetailPage extends StatelessWidget {
+  const EntryDetailPage({required this.entryId, required this.location, super.key});
+
+  final String entryId;
+  final Uri location;
+
+  @override
+  Widget build(BuildContext context) => DuoDetailSwap(
+    entryId: entryId,
+    location: location,
+    child: EntryDetailScreen(key: ValueKey(entryId), entryId: entryId),
+  );
+}
 
 /// One entry as a document: its title, when it was made, the recording drawn as
 /// a wave you can scrub, then what was said. Reads [EntriesCubit] so
@@ -95,6 +123,8 @@ class _DetailView extends StatefulWidget {
 
 class _DetailViewState extends State<_DetailView> {
   final FocusNode _titleFocus = FocusNode();
+  final EditContinuityController _titleContinuity = EditContinuityController();
+  final EditContinuityController _bodyContinuity = EditContinuityController();
 
   /// The reading region's selection focus. Unfocusing it clears a live
   /// selection, so a re-transcribe can drop one before the ink capture.
@@ -129,7 +159,9 @@ class _DetailViewState extends State<_DetailView> {
   /// menu that offered the action grew from the same spot).
   final GlobalKey _menuAnchor = GlobalKey();
   PlayerCubit? _player;
+  bool _playerDetached = false;
   EntriesCubit? _entries;
+  ModalRoute<dynamic>? _route;
 
   /// Set once the entry loses its audio while this screen is open, so the
   /// stop below fires exactly once.
@@ -141,7 +173,6 @@ class _DetailViewState extends State<_DetailView> {
   @override
   void initState() {
     super.initState();
-    _bodyFocus.addListener(_onBodyFocusChange);
     final descriptors = context.read<EntryExportCubit>().descriptors;
     final ready = exporterMarksNow(descriptors);
     _marks = ValueNotifier(ready ?? const {});
@@ -160,28 +191,37 @@ class _DetailViewState extends State<_DetailView> {
     // Captured here because dispose() must not look the cubits up via context.
     _player = context.read<PlayerCubit>();
     _entries = context.read<EntriesCubit>();
-  }
-
-  @override
-  void deactivate() {
-    // A pop while the body field is focused never delivers the blur
-    // notification; without this, the typed edit would vanish with the screen.
-    if (_bodyFocus.hasFocus) _commitEdit(leave: false);
-    super.deactivate();
+    // A Duo detail another selection has replaced falls silent.
+    if (duoInnerOf(context) && !DuoDetailSelection.isActive(context, widget.entryId)) {
+      _detachPlayer();
+    }
   }
 
   @override
   void dispose() {
+    if (_editing) {
+      _commitEdit(leave: false);
+      final observer = Deps.i.router.paneObserver;
+      // Disposal can run while Navigator is building, so release after that pass.
+      WidgetsBinding.instance.addPostFrameCallback((_) => observer.setBottomSlotOwner(this, null));
+    }
     // Leaving the screen silences playback; the cubit closes with the provider.
-    _player?.stopAndDetach();
+    _detachPlayer();
+    _titleContinuity.dispose();
+    _bodyContinuity.dispose();
     _titleFocus.dispose();
     _selectionFocus.dispose();
     _hintArmed.dispose();
     _marks.dispose();
-    _bodyFocus.removeListener(_onBodyFocusChange);
     _bodyFocus.dispose();
     _bodyController.dispose();
     super.dispose();
+  }
+
+  void _detachPlayer() {
+    if (_playerDetached) return;
+    _playerDetached = true;
+    unawaited(_player?.stopAndDetach());
   }
 
   /// Enters the edit mode over the current readable text; the field takes
@@ -201,10 +241,15 @@ class _DetailViewState extends State<_DetailView> {
         );
       }
     }
-    setState(() => _editing = true);
+    _setEditing(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _bodyFocus.requestFocus();
     });
+  }
+
+  void _setEditing(bool editing) {
+    setState(() => _editing = editing);
+    Deps.i.router.paneObserver.setBottomSlotOwner(this, editing ? _route : null);
   }
 
   /// The selection toolbar's Edit: the same gate as the menu row, walked at
@@ -223,15 +268,13 @@ class _DetailViewState extends State<_DetailView> {
       (state.busyAction == EntriesAction.transcribe ||
           state.busyAction == EntriesAction.continueRecording);
 
-  void _onBodyFocusChange() {
-    if (!_bodyFocus.hasFocus) _commitEdit();
-  }
-
   /// Drops the keyboard on a scroll drag; the blur commits the edit and the
   /// title. Only these two: the reading selection holds focus too and must
   /// outlive a scroll.
   bool _dismissKeyboardOnDrag(ScrollUpdateNotification notification) {
     if (notification.dragDetails == null) return false;
+    _titleContinuity.cancel();
+    _bodyContinuity.cancel();
     if (_titleFocus.hasFocus) _titleFocus.unfocus();
     if (_bodyFocus.hasFocus) _bodyFocus.unfocus();
     return false;
@@ -255,7 +298,7 @@ class _DetailViewState extends State<_DetailView> {
     // never sees the pre-edit words flash between the two.
     unawaited(
       write.whenComplete(() {
-        if (mounted) setState(() => _editing = false);
+        if (mounted) _setEditing(false);
       }),
     );
   }
@@ -534,6 +577,12 @@ class _DetailViewState extends State<_DetailView> {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final l10n = AppLocalizations.of(context)!;
+    final inner = duoInnerOf(context);
+    final split =
+        PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split;
+    final foldInsets = inner ? duoFoldInsetsOf(context) : EdgeInsets.zero;
+    _route = ModalRoute.of(context);
+    final current = ModalRoute.isCurrentOf(context) ?? true;
 
     return BlocBuilder<EntriesCubit, EntriesState>(
       builder: (context, state) {
@@ -541,9 +590,13 @@ class _DetailViewState extends State<_DetailView> {
         final entry = matches.isEmpty ? null : matches.first;
         // Deleted from under us: leave the screen.
         if (entry == null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted && context.canPop()) context.pop();
-          });
+          if (current) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted && ModalRoute.isCurrentOf(context) == true && context.canPop()) {
+                context.pop();
+              }
+            });
+          }
           return ColoredBox(color: theme.screens.entryDetail, child: const SizedBox.expand());
         }
 
@@ -577,10 +630,6 @@ class _DetailViewState extends State<_DetailView> {
           editing: _editing,
           busy: state.busyId == entry.id,
         );
-        if (showHint && !_hintMarked) {
-          _hintMarked = true;
-          unawaited(Hints.markSeen(Deps.i.localService, Hints.entryMenu).catchError((_) {}));
-        }
         // A take extending this entry, live or landing: the words stay and a
         // quiet wait sits under them.
         final continuing =
@@ -607,6 +656,20 @@ class _DetailViewState extends State<_DetailView> {
         // The keyboard's height while the edit field is up, so the caret can
         // always scroll clear of it; zero the rest of the time.
         final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+        final verticalBar = PageBarScope.placementOf(context) == PageBarPlacement.vertical;
+        final topInset = MediaQuery.paddingOf(context).top;
+        final documentTop = inner
+            ? verticalBar
+                  ? topInset + duoHeadingTopOf(context, DuoTheme.detailTitle)
+                  : AppScaffold.topPaddingOf(context)
+            : AppTopBar.heightOf(context) + theme.topBar.fadeTail;
+        final hint = showHint || _hintMarked
+            ? _entryHintOf(context, verticalBar: verticalBar, foldInsets: foldInsets)
+            : null;
+        if (showHint && hint != null && !_hintMarked) {
+          _hintMarked = true;
+          unawaited(Hints.markSeen(Deps.i.localService, Hints.entryMenu).catchError((_) {}));
+        }
         // What the scroll must clear so its last line never hides behind the
         // pinned dock: the pill, the CTA, and the gap between them, whichever
         // are present.
@@ -625,6 +688,19 @@ class _DetailViewState extends State<_DetailView> {
             : dockHeight > 0
             ? bottomInset + AppSpacing.xl + dockHeight + AppSpacing.xxxl
             : bottomInset + AppSpacing.xxxl;
+        final locale = localeTag(context);
+        final meta = [
+          if (inner)
+            DateFormat.MMMMEEEEd(locale).format(entry.createdAt.toLocal())
+          else ...[
+            DateFormat.yMMMMd(locale).format(entry.createdAt.toLocal()),
+            formatTime(entry.createdAt, locale),
+          ],
+          formatClock(entry.duration),
+          if (language != null) localeDisplayName(language),
+          // Hand-written words are never passed off as heard.
+          if (!entry.readsAsTranscript) l10n.editedMarker,
+        ].join(' \u00b7 ');
         return ColoredBox(
           color: theme.screens.entryDetail,
           // The hint leaves on the first touch anywhere, a scroll's included,
@@ -639,104 +715,127 @@ class _DetailViewState extends State<_DetailView> {
                 // than pinning to the floor, so the transcript reads as a page
                 // and not as text squeezed between two bars.
                 Positioned.fill(
-                  child: SelectableProse(
-                    focusNode: _selectionFocus,
-                    // The toolbar's road into the editor: with words selected it
-                    // opens on them; bare, it just opens.
-                    editLabel: entry.readableText == null ? null : l10n.editTranscript,
-                    onEdit: entry.readableText == null
-                        ? null
-                        : (selected) => _editFromSelection(entry, selected),
-                    child: NotificationListener<ScrollUpdateNotification>(
-                      onNotification: _dismissKeyboardOnDrag,
-                      child: SingleChildScrollView(
-                        // A short entry fits its viewport even with the keyboard
-                        // pad; without this no drag exists for the dismiss to hear.
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpacing.xl,
-                          // Past the bar AND its fade tail: the material is opaque
-                          // through the row and only melts across the tail, so
-                          // content starting inside it would sit under the wash.
-                          AppTopBar.heightOf(context) + theme.topBar.fadeTail,
-                          AppSpacing.xl,
-                          keyboard + restingBottom,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Fenced out of the reading region like the body
-                            // editor: its long press must not contest the field's.
-                            SelectionContainer.disabled(
-                              child: _TitleField(entry: entry, focusNode: _titleFocus),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              '${DateFormat.yMMMMd(localeTag(context)).format(entry.createdAt.toLocal())}'
-                              ' \u00b7 ${formatTime(entry.createdAt, localeTag(context))}'
-                              ' \u00b7 ${formatClock(entry.duration)}'
-                              '${language == null ? '' : ' \u00b7 ${localeDisplayName(language)}'}'
-                              // Hand-written words are never passed off as heard.
-                              '${entry.readsAsTranscript ? '' : ' \u00b7 ${l10n.editedMarker}'}',
-                              style: AppType.digits(
-                                AppType.footnote,
-                              ).copyWith(color: theme.textSecondary),
-                            ),
-                            const SizedBox(height: AppSpacing.xxl),
-                            // Discarded audio: the document flows from the metadata
-                            // straight into what it says. Animated, so a discard
-                            // landing mid-read collapses the player instead of
-                            // snapping ~80px of layout in one frame.
-                            AnimatedSize(
-                              duration: context.reduceMotion
-                                  ? AppMotion.instant
-                                  : context.motionNow.indicator,
-                              curve: context.motionNow.indicatorCurve,
-                              alignment: Alignment.topCenter,
-                              // The switcher fades the wave out while the size eases
-                              // the gap closed, so nothing hard-cuts mid-read.
-                              child: AnimatedSwitcher(
-                                duration: context.reduceMotion
-                                    ? Duration.zero
-                                    : context.motionNow.indicator,
-                                child: !entry.hasAudio
-                                    ? const SizedBox(width: double.infinity)
-                                    : Column(
-                                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                                        children: [
-                                          WavePlayer(key: ValueKey(entry.audioPath), entry: entry),
-                                          const SizedBox(height: AppSpacing.xxl),
-                                        ],
-                                      ),
-                              ),
-                            ),
-                            // The edit mode: the same body type in the same seat, so
-                            // entering it moves no text. The service judges the
-                            // commit; this widget only hands the words over. Fenced
-                            // out of the reading region, whose long-press must not
-                            // contest the field's own gestures.
-                            if (_editing)
-                              SelectionContainer.disabled(
-                                child: EditableProse(
-                                  controller: _bodyController,
-                                  focusNode: _bodyFocus,
-                                  style: AppType.body.copyWith(color: theme.text),
-                                  cursorColor: theme.accent,
-                                  backgroundCursorColor: theme.textSecondary,
-                                  selectionColor: theme.accent.withValues(alpha: 0.25),
-                                  keyboardAppearance: theme.brightness,
-                                  capitalization: TextCapitalization.sentences,
-                                  maxLines: null,
+                  child: SafeSides.scroll(
+                    builder: (context, sides) => SelectableProse(
+                      focusNode: _selectionFocus,
+                      // The toolbar's road into the editor: with words selected it
+                      // opens on them; bare, it just opens.
+                      editLabel: entry.readableText == null ? null : l10n.editTranscript,
+                      onEdit: entry.readableText == null
+                          ? null
+                          : (selected) => _editFromSelection(entry, selected),
+                      child: NotificationListener<ScrollUpdateNotification>(
+                        onNotification: _dismissKeyboardOnDrag,
+                        child: SingleChildScrollView(
+                          // A short entry fits its viewport even with the keyboard
+                          // pad; without this no drag exists for the dismiss to hear.
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: inner
+                              ? duoDetailInsetsOf(
+                                  context,
+                                  sides: sides,
+                                  top: documentTop - topInset,
+                                  bottom: keyboard + restingBottom,
+                                )
+                              : EdgeInsets.fromLTRB(
+                                      AppSpacing.xl,
+                                      documentTop,
+                                      AppSpacing.xl,
+                                      keyboard + restingBottom,
+                                    ) +
+                                    sides,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Fenced out of the reading region like the body
+                              // editor: its long press must not contest the field's.
+                              if (inner)
+                                _DuoDocumentHeading(
+                                  entry: entry,
+                                  meta: meta,
+                                  focusNode: _titleFocus,
+                                  continuity: _titleContinuity,
+                                )
+                              else ...[
+                                SelectionContainer.disabled(
+                                  child: _TitleField(
+                                    entry: entry,
+                                    focusNode: _titleFocus,
+                                    continuity: _titleContinuity,
+                                  ),
                                 ),
-                              )
-                            else
-                              _TranscriptBody(
-                                entry: entry,
-                                journal: state.entries,
-                                busy: busy,
-                                continuing: continuing,
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  meta,
+                                  style: AppType.digits(
+                                    AppType.footnote,
+                                  ).copyWith(color: theme.textSecondary),
+                                ),
+                                const SizedBox(height: AppSpacing.xxl),
+                              ],
+                              // Discarded audio: the document flows from the metadata
+                              // straight into what it says. Animated, so a discard
+                              // landing mid-read collapses the player instead of
+                              // snapping ~80px of layout in one frame.
+                              AnimatedSize(
+                                duration: context.reduceMotion
+                                    ? AppMotion.instant
+                                    : context.motionNow.indicator,
+                                curve: context.motionNow.indicatorCurve,
+                                alignment: Alignment.topCenter,
+                                // The switcher fades the wave out while the size eases
+                                // the gap closed, so nothing hard-cuts mid-read.
+                                child: AnimatedSwitcher(
+                                  duration: context.reduceMotion
+                                      ? Duration.zero
+                                      : context.motionNow.indicator,
+                                  child: !entry.hasAudio
+                                      ? const SizedBox(width: double.infinity)
+                                      : Column(
+                                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                                          children: [
+                                            WavePlayer(
+                                              key: ValueKey(entry.audioPath),
+                                              entry: entry,
+                                            ),
+                                            const SizedBox(height: AppSpacing.xxl),
+                                          ],
+                                        ),
+                                ),
                               ),
-                          ],
+                              // The edit mode: the same body type in the same seat, so
+                              // entering it moves no text. The service judges the
+                              // commit; this widget only hands the words over. Fenced
+                              // out of the reading region, whose long-press must not
+                              // contest the field's own gestures.
+                              if (_editing)
+                                SelectionContainer.disabled(
+                                  child: EditableProse(
+                                    controller: _bodyController,
+                                    focusNode: _bodyFocus,
+                                    continuity: _bodyContinuity,
+                                    onBlur: _commitEdit,
+                                    style: (inner ? duoBodyStyle(entry.readableText) : AppType.body)
+                                        .copyWith(color: theme.text),
+                                    cursorColor: theme.accent,
+                                    backgroundCursorColor: theme.textSecondary,
+                                    selectionColor: theme.accent.withValues(alpha: 0.25),
+                                    keyboardAppearance: theme.brightness,
+                                    capitalization: TextCapitalization.sentences,
+                                    maxLines: null,
+                                  ),
+                                )
+                              else
+                                DuoDetailRise(
+                                  child: _TranscriptBody(
+                                    entry: entry,
+                                    journal: state.entries,
+                                    busy: busy,
+                                    continuing: continuing,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -750,11 +849,25 @@ class _DetailViewState extends State<_DetailView> {
                     // A pass's progress, as home's bar shows a take's: under a
                     // long cloud it would sit below the screen. An export's
                     // wait and failure share the seat.
-                    title: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppTopBar.clearance),
-                      child: EntryBarLine(entryId: entry.id),
-                    ),
+                    title: inner
+                        ? null
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: AppTopBar.clearance),
+                            child: EntryBarLine(entryId: entry.id),
+                          ),
                     centerTitle: true,
+                    prominentActions: [
+                      if (_editing)
+                        AppGlassIconButton(
+                          icon: AppIcons.checkmark,
+                          color: theme.topBar.iconColor,
+                          semanticLabel: l10n.done,
+                          onTap: () {
+                            _bodyContinuity.cancel();
+                            _bodyFocus.unfocus();
+                          },
+                        ),
+                    ],
                     actions: [
                       // Settings feed only the menu, so a model install's
                       // progress emits rebuild this button, not the document.
@@ -783,7 +896,7 @@ class _DetailViewState extends State<_DetailView> {
                                   marks: marks,
                                 ),
                               );
-                              return AppMenuButton(
+                              final button = AppMenuButton(
                                 key: _menuAnchor,
                                 icon: AppIcons.ellipsis,
                                 color: theme.topBar.iconColor,
@@ -802,6 +915,7 @@ class _DetailViewState extends State<_DetailView> {
                                   _onMenuId(id, entry);
                                 },
                               );
+                              return Listener(onPointerDown: (_) => _dismissHint(), child: button);
                             },
                           );
                         },
@@ -809,41 +923,44 @@ class _DetailViewState extends State<_DetailView> {
                     ],
                   ),
                 ),
-                // Above the bar, not under it: seated on the fade tail, the hint
-                // would otherwise be washed by the material. Mounted once it has
-                // shown and kept, so it animates itself out and back.
-                if (_hintMarked)
-                  PositionedDirectional(
-                    top: AppTopBar.heightOf(context),
-                    end: AppSpacing.md,
+                if (_hintMarked && hint != null)
+                  Positioned.fromRect(
+                    rect: hint.bounds,
                     child: ValueListenableBuilder<bool>(
                       valueListenable: _hintArmed,
-                      builder: (context, armed, _) => _EntryHint(
-                        visible: shouldShowEntryHint(
+                      builder: (context, armed, _) {
+                        final visible = shouldShowEntryHint(
                           seen: !armed,
                           editing: _editing,
                           busy: state.busyId == entry.id,
-                        ),
-                        onDismiss: _dismissHint,
-                      ),
+                        );
+                        final callout = HintCallout(
+                          message: l10n.hintEntryMenu,
+                          visible: visible,
+                          onDismiss: _dismissHint,
+                          caretInset: hint.caretInset,
+                          caretDirection: hint.caret,
+                        );
+                        return verticalBar
+                            ? callout
+                            : Align(alignment: AlignmentDirectional.topEnd, child: callout);
+                      },
                     ),
                   ),
                 // The edit mode's save floats where home's record button does,
                 // riding the keyboard; unfocusing commits through the blur
                 // listener. The check runs well under the disc's own glyph
                 // size: its ink box is wide for its point size.
-                if (_editing)
-                  Positioned(
-                    right: GlassFab.floatInset,
-                    // Continuous as the keyboard moves: padding.bottom falls
-                    // to zero by itself as the inset grows.
-                    bottom: keyboard + bottomInset + GlassFab.floatInset,
+                if (_editing && !verticalBar)
+                  GlassFabPosition(
+                    keyboard: keyboard,
                     child: GlassFab(
                       icon: AppIcons.checkmark,
                       iconSize: AppIconSize.bar,
                       semanticLabel: l10n.done,
                       onTap: () {
                         Haptics.light();
+                        _bodyContinuity.cancel();
                         _bodyFocus.unfocus();
                       },
                     ),
@@ -859,8 +976,14 @@ class _DetailViewState extends State<_DetailView> {
                     relatedId: state.error?.relatedId,
                     showCta: showCta,
                     busy: state.busyId == entry.id,
-                    onOpenRelated: (id) =>
-                        context.pushNamed(Routes.entryName, pathParameters: {'id': id}),
+                    // In split the related entry takes the detail pane like a
+                    // journal row; a phone stacks it over this one.
+                    onOpenRelated: (id) => split
+                        ? Deps.i.router.selectHomeDetail(
+                            Routes.entryName,
+                            pathParameters: {'id': id},
+                          )
+                        : context.pushNamed(Routes.entryName, pathParameters: {'id': id}),
                     // Through the screen's one door, so a dock action gets the
                     // same selection drop and live-edit guard as the menu rows.
                     onTranscribe: () => _startRetranscribe(context.read<EntriesCubit>(), entry),
@@ -874,24 +997,58 @@ class _DetailViewState extends State<_DetailView> {
   }
 }
 
-/// The first-entry hint, seated below the bar's row with its caret on the menu
-/// button (the bar's edge inset plus half an action).
-class _EntryHint extends StatelessWidget {
-  const _EntryHint({required this.visible, required this.onDismiss});
+EntryHintPlacement? _entryHintOf(
+  BuildContext context, {
+  required bool verticalBar,
+  required EdgeInsets foldInsets,
+}) {
+  final pane = PaneScope.maybeOf(context)?.pane.rect ?? Offset.zero & MediaQuery.sizeOf(context);
+  final padding = MediaQuery.paddingOf(context) + (verticalBar ? foldInsets : EdgeInsets.zero);
+  final direction = Directionality.of(context);
+  final theme = context.theme;
+  ({Rect menuSlot, Size callout, double caretSize})? column;
+  if (verticalBar) {
+    final sideColumn = PaneLayoutScope.maybeTrackerOf(
+      context,
+      PaneAspect.layout,
+    )?.layout.sideColumn;
+    if (sideColumn == null) return null;
+    final slots = columnBarSlots(sideColumn, AppTopBar.showsBackOf(context) ? 2 : 1);
+    final menuSlot = slots.overflow ?? slots.visible.lastOrNull;
+    if (menuSlot == null) return null;
 
-  final bool visible;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.theme;
-    return HintCallout(
-      message: AppLocalizations.of(context)!.hintEntryMenu,
-      visible: visible,
-      onDismiss: onDismiss,
-      caretInset: theme.topBar.actionSize / 2,
+    final tokens = theme.callout;
+    final width = math.min(tokens.maxWidth, pane.width - padding.horizontal - 2 * AppSpacing.md);
+    const contentPadding = HintCallout.contentPadding;
+    final textWidth = width - tokens.caretSize - contentPadding.horizontal;
+    if (textWidth <= 0) return null;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: AppLocalizations.of(context)!.hintEntryMenu,
+        style: AppType.boldAware(
+          DefaultTextStyle.of(context).style.merge(AppType.note),
+          bold: MediaQuery.boldTextOf(context),
+        ),
+      ),
+      textDirection: direction,
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout(maxWidth: textWidth);
+    column = (
+      menuSlot: menuSlot,
+      callout: Size(width, painter.height + contentPadding.vertical),
+      caretSize: tokens.caretSize,
     );
+    painter.dispose();
   }
+  return entryHintPlacement(
+    pane: pane,
+    padding: padding,
+    direction: direction,
+    phoneTop: AppTopBar.heightOf(context),
+    actionSize: theme.topBar.actionSize,
+    column: column,
+  );
 }
 
 /// The screen's floor: a failure indicator that opens its details on tap, over
@@ -951,28 +1108,30 @@ class _BottomDock extends StatelessWidget {
       left: 0,
       right: 0,
       bottom: 0,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          0,
-          AppSpacing.xl,
-          AppScaffold.bottomControlOf(context),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (kind != null)
-              // Keyed by the tick: a repeat of the same failure remounts the
-              // pill, so its announcing shake plays again.
-              ErrorPill(
-                key: ValueKey(errorTick),
-                message: _pillLabel(kind, l10n),
-                onTap: () => _openDetails(context, kind),
-              ),
-            if (kind != null && showCta) const SizedBox(height: AppSpacing.md),
-            if (showCta) AppButton(label: l10n.transcribe, onPressed: busy ? null : onTranscribe),
-          ],
+      child: SafeSides(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            0,
+            AppSpacing.xl,
+            AppScaffold.bottomControlOf(context),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (kind != null)
+                // Keyed by the tick: a repeat of the same failure remounts the
+                // pill, so its announcing shake plays again.
+                ErrorPill(
+                  key: ValueKey(errorTick),
+                  message: _pillLabel(kind, l10n),
+                  onTap: () => _openDetails(context, kind),
+                ),
+              if (kind != null && showCta) const SizedBox(height: AppSpacing.md),
+              if (showCta) AppButton(label: l10n.transcribe, onPressed: busy ? null : onTranscribe),
+            ],
+          ),
         ),
       ),
     );
@@ -997,26 +1156,22 @@ String _pillLabel(EntriesError kind, AppLocalizations l10n) => switch (kind) {
 /// commits, and clearing it (or typing the date default back) resets to
 /// untitled.
 class _TitleField extends StatefulWidget {
-  const _TitleField({required this.entry, required this.focusNode});
+  const _TitleField({required this.entry, required this.focusNode, required this.continuity});
 
   final Entry entry;
   final FocusNode focusNode;
+  final EditContinuityController continuity;
 
   @override
   State<_TitleField> createState() => _TitleFieldState();
 }
 
 class _TitleFieldState extends State<_TitleField> {
-  late final TextEditingController _controller = TextEditingController(
-    text: entryDisplayTitle(widget.entry, localeTag(context)),
-  );
+  late final TextEditingController _controller;
+  String? _locale;
+  bool _inner = false;
   EntriesCubit? _entries;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.focusNode.addListener(_onFocusChange);
-  }
+  bool _changed = false;
 
   @override
   void didChangeDependencies() {
@@ -1026,29 +1181,18 @@ class _TitleFieldState extends State<_TitleField> {
   }
 
   @override
-  void deactivate() {
-    // A pop while the field is focused never delivers the blur notification;
-    // without this, the typed title would silently vanish with the screen.
-    if (widget.focusNode.hasFocus) _commit();
-    super.deactivate();
-  }
-
-  @override
   void didUpdateWidget(_TitleField oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Reflect an external change (a commit round-trip) unless mid-edit.
-    if (!widget.focusNode.hasFocus && oldWidget.entry != widget.entry) {
-      _controller.text = entryDisplayTitle(widget.entry, localeTag(context));
+    if (!_changed && !widget.focusNode.hasFocus && oldWidget.entry != widget.entry) {
+      _controller.text = duoEntryTitle(widget.entry, _locale!, inner: _inner);
     }
   }
 
-  void _onFocusChange() {
-    if (!widget.focusNode.hasFocus) _commit();
-  }
-
   void _commit() {
+    _changed = false;
     final trimmed = _controller.text.trim();
-    final untitledDefault = entryDisplayTitle(widget.entry.withTitle(null), localeTag(context));
+    final untitledDefault = duoEntryTitle(widget.entry.withTitle(null), _locale!, inner: _inner);
     final cleared = trimmed.isEmpty || trimmed == untitledDefault;
     if (cleared && widget.entry.title == null) {
       // Nothing changed; just restore the default text.
@@ -1062,7 +1206,7 @@ class _TitleFieldState extends State<_TitleField> {
 
   @override
   void dispose() {
-    widget.focusNode.removeListener(_onFocusChange);
+    if (_changed || widget.focusNode.hasFocus) _commit();
     _controller.dispose();
     super.dispose();
   }
@@ -1070,17 +1214,32 @@ class _TitleFieldState extends State<_TitleField> {
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
+    final locale = localeTag(context);
+    final inner = duoInnerOf(context);
+    if (_locale == null) {
+      _controller = TextEditingController(text: duoEntryTitle(widget.entry, locale, inner: inner));
+    } else if ((_locale != locale || _inner != inner) && !_changed && !widget.focusNode.hasFocus) {
+      _controller.text = duoEntryTitle(widget.entry, locale, inner: inner);
+    }
+    _locale = locale;
+    _inner = inner;
     return EditableProse(
       controller: _controller,
       focusNode: widget.focusNode,
-      style: AppType.display2.copyWith(color: theme.text),
+      continuity: widget.continuity,
+      onBlur: _commit,
+      onChanged: (_) => _changed = true,
+      style: (duoInnerOf(context) ? DuoTheme.detailTitle : AppType.display2).copyWith(
+        color: theme.text,
+      ),
       cursorColor: theme.accent,
       backgroundCursorColor: theme.textSecondary,
       selectionColor: theme.accent.withValues(alpha: 0.25),
       keyboardAppearance: theme.brightness,
       capitalization: TextCapitalization.sentences,
       textInputAction: TextInputAction.done,
-      maxLines: null,
+      maxLines: duoInnerOf(context) ? 2 : null,
+      minLines: duoInnerOf(context) ? 1 : null,
       onSubmitted: (_) => widget.focusNode.unfocus(),
     );
   }
@@ -1114,6 +1273,7 @@ class _TranscriptBody extends StatelessWidget {
       (passes) => passes.state.forEntry(entry.id)?.forecast,
     );
     return TranscriptView(
+      bodyStyle: duoInnerOf(context) ? duoBodyStyle(entry.readableText) : AppType.body,
       entry: entry,
       busy: busy,
       appending: continuing,
@@ -1122,6 +1282,45 @@ class _TranscriptBody extends StatelessWidget {
       sample: forecast == null
           ? ''
           : fillerSample(localeId: forecast.localeId, journal: [entry, ...journal]),
+    );
+  }
+}
+
+String duoEntryTitle(Entry entry, String locale, {required bool inner}) =>
+    inner ? entry.title ?? formatTime(entry.createdAt, locale) : entryDisplayTitle(entry, locale);
+
+TextStyle duoBodyStyle(String? text) =>
+    (text?.length ?? 0) < DuoTheme.shortBodyLimit ? DuoTheme.shortBody : DuoTheme.body;
+
+class _DuoDocumentHeading extends StatelessWidget {
+  const _DuoDocumentHeading({
+    required this.entry,
+    required this.meta,
+    required this.focusNode,
+    required this.continuity,
+  });
+
+  final Entry entry;
+  final String meta;
+  final FocusNode focusNode;
+  final EditContinuityController continuity;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SelectionContainer.disabled(
+          child: _TitleField(entry: entry, focusNode: focusNode, continuity: continuity),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          meta,
+          style: AppType.digits(DuoTheme.metadata).copyWith(color: context.theme.textSecondary),
+        ),
+        EntryBarLine(entryId: entry.id),
+        const SizedBox(height: AppSpacing.xxl),
+      ],
     );
   }
 }

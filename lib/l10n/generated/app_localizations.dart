@@ -258,6 +258,12 @@ abstract class AppLocalizations {
   /// **'Change engine'**
   String get homeSetupChangeEngine;
 
+  /// Permanent navigation action returning to the main journal without a selected detail.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get homeNavigation;
+
   /// The empty journal's last line when recording will work as set
   ///
   /// In en, this message translates to:
@@ -2607,7 +2613,7 @@ abstract class AppLocalizations {
   /// VoiceOver name of the recorder control that leaves the take
   ///
   /// In en, this message translates to:
-  /// **'Cancel'**
+  /// **'Close'**
   String get recordCloseButton;
 
   /// VoiceOver name of the recorder control that discards the take for a fresh one
@@ -2819,6 +2825,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This entry is still being transcribed.'**
   String get continueEntryBusy;
+
+  /// Accessibility label for the journal settings gear.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get settingsButton;
+
+  /// Accessibility label for the appearance mode menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance mode'**
+  String get appearanceModeButton;
+
+  /// Accessibility label for the scrim that dismisses a bottom sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get sheetCloseButton;
+
+  /// Today heading for the Duo journal column and its pinned day group
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get duoJournalToday;
+
+  /// Yesterday heading for a pinned day group in the Duo journal column
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get duoJournalYesterday;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

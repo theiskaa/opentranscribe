@@ -25,6 +25,7 @@
   "retranscribeCancelledNote": "Vorzeitig beendet. Ein neuer Durchlauf macht dort weiter.",
   "delete": "Löschen",
   "homeSetupChangeEngine": "Engine ändern",
+  "homeNavigation": "Startseite",
   "homeSetupRecord": "Ziehen Sie nach unten oder tippen Sie auf die Wellenform, um Ihren ersten Eintrag aufzunehmen.",
   "homeSetupModelLands": "Sie können jetzt aufnehmen. Geschrieben wird, sobald {model} auf diesem iPhone ist.",
   "homeSetupFixFirst": "Beheben Sie, was oben angezeigt wird, oder wählen Sie eine andere Engine.",
@@ -416,7 +417,7 @@
   "menuButton": "Mehr",
   "languageMenuButton": "Sprache",
   "recordButton": "Neuer Eintrag",
-  "recordCloseButton": "Abbrechen",
+  "recordCloseButton": "Schließen",
   "recordRestartButton": "Neu beginnen",
   "recordPauseButton": "Pause",
   "recordResumeButton": "Fortsetzen",
@@ -451,5 +452,10 @@
   "continueUntranscribedBody": "Die Aufnahme ist gewachsen, aber die neuen Worte sind nicht angekommen. Erneut transkribieren, um alles zu hören.",
   "continueSavedSeparatelyLabel": "Als neuer Eintrag gespeichert",
   "continueSavedSeparatelyBody": "Die neue Aufnahme konnte nicht an diesen Eintrag angehängt werden und wurde daher eigenständig gespeichert.",
-  "continueEntryBusy": "Dieser Eintrag wird noch transkribiert."
+  "continueEntryBusy": "Dieser Eintrag wird noch transkribiert.",
+  "settingsButton": "Einstellungen",
+  "appearanceModeButton": "Darstellungsmodus",
+  "sheetCloseButton": "Schließen",
+  "duoJournalToday": "Heute",
+  "duoJournalYesterday": "Gestern"
 }

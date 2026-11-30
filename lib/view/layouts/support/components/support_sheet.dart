@@ -10,17 +10,18 @@ import 'package:opentranscribe/core/routes/routes.dart';
 import 'package:opentranscribe/core/state/support_cubit.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
-import 'package:opentranscribe/core/theming/app_motion.dart';
 import 'package:opentranscribe/core/theming/app_theme_family.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
 import 'package:opentranscribe/core/utils/url.dart';
 import 'package:opentranscribe/l10n/generated/app_localizations.dart';
 import 'package:opentranscribe/view/widgets/app_button.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:opentranscribe/view/widgets/app_icon.dart';
 import 'package:opentranscribe/view/widgets/app_sheet.dart';
 import 'package:opentranscribe/view/widgets/app_loader.dart';
 import 'package:opentranscribe/view/widgets/club_lockup.dart';
 import 'package:opentranscribe/view/widgets/dither_field.dart';
+import 'package:opentranscribe/view/widgets/pane_glide.dart';
 import 'package:opentranscribe/view/widgets/settings_kit.dart';
 import 'package:opentranscribe/view/widgets/sheet_message.dart';
 import 'package:opentranscribe/view/widgets/touchable.dart';
@@ -76,7 +77,11 @@ class _SupportBody extends StatelessWidget {
     return AnimatedSize(
       // A crossfade or a rise on the incoming face would read as the sheet
       // closing and reopening; only the height moves.
-      duration: context.reduceMotion ? AppMotion.instant : context.theme.motion.expand,
+      duration: glideSizeDuration(
+        reduce: context.reduceMotion,
+        moving: PaneGlide.movingOf(context),
+        duration: context.theme.motion.expand,
+      ),
       curve: context.theme.motion.indicatorCurve,
       alignment: Alignment.topCenter,
       child: state.tier.isSupporter ? const _MemberFace() : _PaywallFace(state: state),
@@ -141,7 +146,7 @@ class _Lockup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: AppSpacing.sm),
+    padding: EdgeInsets.only(left: settingsTokensOf(context).textInset),
     child: ClubLockup(member: member),
   );
 }
@@ -271,7 +276,11 @@ class _SupportBarState extends State<_SupportBar> {
       // A price arriving late would otherwise pop the button in under the
       // panel's own height.
       child: AnimatedSize(
-        duration: context.reduceMotion ? AppMotion.instant : context.theme.motion.expand,
+        duration: glideSizeDuration(
+          reduce: context.reduceMotion,
+          moving: PaneGlide.movingOf(context),
+          duration: context.theme.motion.expand,
+        ),
         curve: context.theme.motion.indicatorCurve,
         alignment: Alignment.bottomCenter,
         child: Column(
@@ -389,7 +398,6 @@ class _PerksCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = context.theme;
     final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -403,7 +411,7 @@ class _PerksCard extends StatelessWidget {
                 'assets/brand/wave.svg',
                 width: 16,
                 height: 16,
-                theme: SvgTheme(currentColor: theme.text),
+                theme: SvgTheme(currentColor: settingsTokensOf(context).tileGlyph),
               ),
               label: l10n.supportPerkIcons,
               note: l10n.supportPerkIconsNote,

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:opentranscribe/core/state/theme_cubit.dart';
+import 'package:opentranscribe/core/theming/duo_theme.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/app_theme.dart';
 import 'package:opentranscribe/core/theming/component_themes.dart';
@@ -15,17 +17,18 @@ import 'package:opentranscribe/view/widgets/app_scaffold.dart';
 import 'package:opentranscribe/view/widgets/app_toggle.dart';
 import 'package:opentranscribe/view/widgets/locale_flag.dart';
 import 'package:opentranscribe/view/widgets/melt_stack.dart';
+import 'package:opentranscribe/view/widgets/safe_sides.dart';
 import 'package:opentranscribe/view/widgets/touchable.dart';
 
 /// The scroll every settings screen shares: the same insets under the frosted
-/// bar and clear of the home indicator. One place, so the five screens cannot
-/// drift apart (one used to miss the bottom safe-area inset).
+/// bar, clear of the home indicator and of a side column. One place, so the
+/// five screens cannot drift apart.
 class SettingsList extends StatelessWidget {
   const SettingsList({required this.children, super.key});
 
   final List<Widget> children;
 
-  /// The list's side inset, which content that reaches to the screen's edge
+  /// The list's side inset, which content that reaches to the band's edge
   /// must bleed back through.
   static const double gutter = AppSpacing.md;
 
@@ -35,15 +38,26 @@ class SettingsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        gutter,
-        // Tighter than the standard breath: settings sits closer under the bar.
-        AppScaffold.topPaddingOf(context) - AppSpacing.md + lead,
-        gutter,
-        MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
+    final inner = duoInnerOf(context);
+    return SafeSides.scroll(
+      builder: (context, sides) => ListView(
+        padding: inner
+            ? duoDetailInsetsOf(
+                context,
+                sides: sides,
+                top: AppScaffold.topPaddingOf(context) - MediaQuery.paddingOf(context).top,
+                bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
+              )
+            : EdgeInsets.fromLTRB(
+                    gutter,
+                    // Tighter than the standard breath: settings sits closer under the bar.
+                    AppScaffold.topPaddingOf(context) - AppSpacing.md + lead,
+                    gutter,
+                    MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
+                  ) +
+                  sides,
+        children: children,
       ),
-      children: children,
     );
   }
 }
@@ -62,12 +76,12 @@ class SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.theme.settings;
+    final tokens = settingsTokensOf(context);
     return DecoratedBox(
       decoration: SuperellipseDecoration(
         borderRadius: tokens.cardRadius,
-        color: tokens.cardBackground,
-        border: BorderSide(color: tokens.cardBorder),
+        color: tokens.cardFill,
+        border: tokens.cardBorder,
       ),
       child: Column(
         children: [
@@ -92,10 +106,10 @@ class SettingsDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.theme.settings;
+    final tokens = settingsTokensOf(context);
     return Padding(
-      padding: EdgeInsets.only(left: inset ?? tokens.dividerInset),
-      child: Container(height: 1, color: tokens.dividerColor),
+      padding: EdgeInsets.only(left: inset ?? tokens.dividerStart, right: tokens.dividerEnd),
+      child: Container(height: tokens.dividerHeight, color: tokens.dividerColor),
     );
   }
 }
@@ -108,11 +122,12 @@ double selectableRowHeight(
   required TextScaler scaler,
   required double? ambientHeight,
   required bool tile,
+  bool inner = false,
 }) {
   final label =
       scaler.scale(AppType.subhead.fontSize!) *
       AppType.lineHeightOf(AppType.subhead, TextStyle(height: ambientHeight));
-  final content = tile ? math.max(tokens.iconTileSize, label) : label;
+  final content = tile ? math.max(inner ? DuoTheme.groupIcon : tokens.iconTileSize, label) : label;
   return content + tokens.rowPadding.vertical;
 }
 
@@ -220,21 +235,22 @@ class RowMarkSeat extends StatelessWidget {
 /// The square a settings row leads with: a glyph, a flag, or a drawn mark on
 /// the neutral tile, or on [color] for a row that must not read as neutral.
 class SettingsIconTile extends StatelessWidget {
-  const SettingsIconTile({required this.child, this.color, super.key});
+  const SettingsIconTile({required this.child, this.color, this.accent = false, super.key});
 
   final Widget child;
   final Color? color;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.theme.settings;
+    final tokens = settingsTokensOf(context);
     return Container(
-      width: tokens.iconTileSize,
-      height: tokens.iconTileSize,
+      width: tokens.tileSize,
+      height: tokens.tileSize,
       alignment: Alignment.center,
       decoration: SuperellipseDecoration(
-        borderRadius: tokens.iconTileRadius,
-        color: color ?? tokens.iconTileBackground,
+        borderRadius: tokens.tileRadius,
+        color: color ?? (accent ? tokens.accentTileFill : tokens.tileFill),
       ),
       child: child,
     );
@@ -275,17 +291,20 @@ class SettingsToggleRow extends StatelessWidget {
     return Touchable(
       onTap: enabled ? () => onChanged!(!value) : null,
       haptic: enabled,
-      child: Padding(
+      child: _SettingsRowFrame(
         padding: tokens.rowPadding,
         child: Row(
           children: [
             // The ink eases between live and disabled on the indicator clock,
             // so a row that stops while another control starts moves with it.
             TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: enabled ? theme.text : theme.textSecondary),
+              tween: ColorTween(
+                end: enabled ? settingsTokensOf(context).tileGlyph : theme.textSecondary,
+              ),
               duration: context.reduceMotion ? Duration.zero : motion.indicator,
               curve: motion.indicatorCurve,
               builder: (context, content, _) => SettingsIconTile(
+                accent: true,
                 child: AppIcon(icon, size: AppIconSize.tile, color: content),
               ),
             ),
@@ -499,17 +518,19 @@ class SettingsActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final tokens = theme.settings;
-    final accent = tint ?? theme.text;
+    final kit = settingsTokensOf(context);
     return Touchable(
       onTap: onTap,
       haptic: true,
-      child: Padding(
+      child: _SettingsRowFrame(
         padding: tokens.rowPadding,
         child: Row(
           children: [
             SettingsIconTile(
-              color: tint?.withValues(alpha: AppAlpha.wash),
-              child: leading ?? AppIcon(icon!, size: AppIconSize.tile, color: accent),
+              accent: true,
+              color: kit.actionTile(tint),
+              child:
+                  leading ?? AppIcon(icon!, size: AppIconSize.tile, color: kit.actionGlyph(tint)),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -768,7 +789,7 @@ class SectionInfo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.md),
+      padding: settingsTokensOf(context).infoPadding,
       child: Text(text, style: AppType.note.copyWith(color: context.theme.textSecondary)),
     );
   }
@@ -799,7 +820,7 @@ class SectionInfoLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.theme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      padding: EdgeInsets.symmetric(horizontal: settingsTokensOf(context).textInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -846,11 +867,31 @@ class SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.theme.settings;
     return Padding(
-      padding: EdgeInsets.only(left: AppSpacing.sm, top: top, bottom: AppSpacing.sm),
+      padding: EdgeInsets.only(
+        left: settingsTokensOf(context).textInset,
+        top: top,
+        bottom: AppSpacing.sm,
+      ),
       child: Text(
         label.toUpperCase(),
         style: AppType.eyebrow.copyWith(color: tokens.sectionLabelColor),
       ),
+    );
+  }
+}
+
+class _SettingsRowFrame extends StatelessWidget {
+  const _SettingsRowFrame({required this.padding, required this.child});
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = settingsTokensOf(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: tokens.rowMinHeight),
+      child: Padding(padding: tokens.rowPadding ?? padding, child: child),
     );
   }
 }

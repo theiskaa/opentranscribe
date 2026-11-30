@@ -94,6 +94,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeSetupChangeEngine => 'Cambia motore';
 
   @override
+  String get homeNavigation => 'Home';
+
+  @override
   String get homeSetupRecord => 'Tira giù, o tocca la forma d\'onda, per registrare la prima voce.';
 
   @override
@@ -1552,7 +1555,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get recordButton => 'Nuova voce';
 
   @override
-  String get recordCloseButton => 'Annulla';
+  String get recordCloseButton => 'Chiudi';
 
   @override
   String get recordRestartButton => 'Ricomincia';
@@ -1671,4 +1674,19 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get continueEntryBusy => 'Questa voce è ancora in trascrizione.';
+
+  @override
+  String get settingsButton => 'Impostazioni';
+
+  @override
+  String get appearanceModeButton => 'Modalità aspetto';
+
+  @override
+  String get sheetCloseButton => 'Chiudi';
+
+  @override
+  String get duoJournalToday => 'Oggi';
+
+  @override
+  String get duoJournalYesterday => 'Ieri';
 }

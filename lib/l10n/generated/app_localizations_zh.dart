@@ -88,6 +88,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeSetupChangeEngine => '更换引擎';
 
   @override
+  String get homeNavigation => '首页';
+
+  @override
   String get homeSetupRecord => '下拉或点按波形，录下你的第一条记录。';
 
   @override
@@ -1416,7 +1419,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get recordButton => '新条目';
 
   @override
-  String get recordCloseButton => '取消';
+  String get recordCloseButton => '关闭';
 
   @override
   String get recordRestartButton => '重新开始';
@@ -1528,4 +1531,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get continueEntryBusy => '此条目仍在转写中。';
+
+  @override
+  String get settingsButton => '设置';
+
+  @override
+  String get appearanceModeButton => '外观模式';
+
+  @override
+  String get sheetCloseButton => '关闭';
+
+  @override
+  String get duoJournalToday => '今天';
+
+  @override
+  String get duoJournalYesterday => '昨天';
 }

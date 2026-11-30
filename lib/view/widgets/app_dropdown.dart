@@ -1,10 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
 
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
+import 'package:opentranscribe/core/theming/component_themes.dart';
 import 'package:opentranscribe/view/widgets/anchored_popup.dart';
 import 'package:opentranscribe/view/widgets/app_top_bar.dart';
 import 'package:opentranscribe/view/widgets/settings_kit.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/view/widgets/side_column.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
 
 /// One choice in a dropdown: a selectable row (see [SelectableRow]). [flag] is
 /// the leading flag chip for a language row; null for a plain choice (a
@@ -19,14 +26,37 @@ class AppDropdownItem {
 
 /// The screen-space rect to grow a dropdown from: [key]'s render box, or a
 /// top-right fallback when it is not laid out yet. Shared by the bar menus that
-/// open a fallback dropdown anchored to their own button.
+/// open a fallback dropdown anchored to their own button. [context] must see
+/// the window's MediaQuery (a bar's, never one under `SafeSides`): the
+/// fallback is in window coordinates.
 Rect dropdownAnchorRect(GlobalKey key, BuildContext context) {
   final box = key.currentContext?.findRenderObject();
   if (box is RenderBox && box.attached) return box.localToGlobal(Offset.zero) & box.size;
-  final screen = MediaQuery.sizeOf(context);
+  final scope = PaneScope.maybeOf(context);
+  final layout = PaneLayoutScope.maybeTrackerOf(context)?.layout;
+  final column = layout?.sideColumn;
+  if (layout?.mode == PaneMode.split && column != null && scope?.pane.barToSideColumn == true) {
+    final slots = columnBarSlots(column, scope!.detailRoot ? 1 : 2);
+    final seat = slots.overflow ?? slots.visible.lastOrNull;
+    if (seat != null) return seat;
+  }
+  return barControlFallbackRect(
+    window: MediaQuery.sizeOf(context),
+    padding: MediaQuery.paddingOf(context),
+    rowHeight: context.theme.topBar.height,
+  ).shift(scope?.pane.rect.topLeft ?? Offset.zero);
+}
+
+/// Where a bar's trailing control sits in a [window] whose safe area is
+/// [padding]: the compact row's last seat, inside the right safe inset.
+Rect barControlFallbackRect({
+  required Size window,
+  required EdgeInsets padding,
+  required double rowHeight,
+}) {
   const side = AppSizes.barControl;
-  final left = screen.width - AppTopBar.edgeInset - side;
-  final top = MediaQuery.paddingOf(context).top + (context.theme.topBar.height - side) / 2;
+  final left = window.width - padding.right - AppTopBar.edgeInset - side;
+  final top = padding.top + (rowHeight - side) / 2;
   return Rect.fromLTWH(left, top, side, side);
 }
 
@@ -49,6 +79,30 @@ Future<int?> showAppDropdown(
   builder: (_) => _DropdownBody(anchor: anchor, items: items),
 );
 
+Rect dropdownRect({required Rect anchor, required Rect bounds, required double naturalHeight}) {
+  final horizontalMargin = math.min(AppSpacing.md, bounds.width / 2);
+  final verticalMargin = math.min(AppSpacing.md, bounds.height / 2);
+  final available = Rect.fromLTRB(
+    bounds.left + horizontalMargin,
+    bounds.top + verticalMargin,
+    bounds.right - horizontalMargin,
+    bounds.bottom - verticalMargin,
+  );
+  final below = anchor.bottom + _gap;
+  final above = anchor.top - _gap;
+  final roomBelow = (available.bottom - below).clamp(0.0, available.height);
+  final roomAbove = (above - available.top).clamp(0.0, available.height);
+  final openBelow = roomBelow >= naturalHeight || roomBelow >= roomAbove;
+  final height = naturalHeight.clamp(0.0, openBelow ? roomBelow : roomAbove);
+  final width = _width.clamp(0.0, available.width);
+  final top = (openBelow ? below : above - height).clamp(available.top, available.bottom - height);
+  final left = (anchor.right - width).clamp(available.left, available.right - width);
+  return Rect.fromLTWH(left, top, width, height);
+}
+
+double dropdownInitialOffset({required int selected, required double rowHeight}) =>
+    math.max(0, selected - 2) * rowHeight;
+
 class _DropdownBody extends StatefulWidget {
   const _DropdownBody({required this.anchor, required this.items});
 
@@ -69,19 +123,26 @@ class _DropdownBodyState extends State<_DropdownBody> {
     // A long list opens AT the selection, not at the top of the alphabet.
     final selected = widget.items.indexWhere((item) => item.selected);
     _scrollOrNull ??= ScrollController(
-      initialScrollOffset: selected <= 0 ? 0 : (selected - 2) * _rowHeight(context, widget.items),
+      initialScrollOffset: dropdownInitialOffset(
+        selected: selected,
+        rowHeight: _rowHeight(context, context.themeNow.settings, widget.items),
+      ),
     );
   }
 
   /// One row's height, exactly as [SelectableRow] lays it out: a dropdown's
   /// rows are all flagged or all plain.
-  static double _rowHeight(BuildContext context, List<AppDropdownItem> items) =>
-      selectableRowHeight(
-        context.theme.settings,
-        scaler: MediaQuery.textScalerOf(context),
-        ambientHeight: DefaultTextStyle.of(context).style.height,
-        tile: items.any((item) => item.flag != null),
-      );
+  static double _rowHeight(
+    BuildContext context,
+    SettingsTheme settings,
+    List<AppDropdownItem> items,
+  ) => selectableRowHeight(
+    settings,
+    scaler: MediaQuery.textScalerOf(context),
+    ambientHeight: DefaultTextStyle.of(context).style.height,
+    tile: items.any((item) => item.flag != null),
+    inner: duoInnerNow(context),
+  );
 
   @override
   void dispose() {
@@ -91,30 +152,19 @@ class _DropdownBodyState extends State<_DropdownBody> {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final insets = MediaQuery.paddingOf(context);
-
-    final natural = widget.items.length * _rowHeight(context, widget.items) + AppSpacing.sm * 2;
-    final below = widget.anchor.bottom + _gap;
-    final roomBelow = screen.height - insets.bottom - AppSpacing.md - below;
-    final roomAbove = widget.anchor.top - _gap - insets.top - AppSpacing.md;
-    // Below when there is reasonable room, above when it is the better half;
-    // either way the height caps to the room on that side.
-    final openBelow = roomBelow >= natural || roomBelow >= roomAbove;
-    final height = natural.clamp(0.0, openBelow ? roomBelow : roomAbove);
-    final top = openBelow ? below : widget.anchor.top - _gap - height;
-    final left = (widget.anchor.right - _width).clamp(
-      AppSpacing.md,
-      screen.width - _width - AppSpacing.md,
-    );
+    final bounds = popupBounds(context);
+    final natural =
+        widget.items.length * _rowHeight(context, context.theme.settings, widget.items) +
+        AppSpacing.sm * 2;
+    final rect = dropdownRect(anchor: widget.anchor, bounds: bounds, naturalHeight: natural);
 
     return Stack(
       children: [
         Positioned(
-          left: left,
-          top: top,
-          width: _width,
-          height: height,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
           child: PopupSurface(
             child: SingleChildScrollView(
               controller: _scroll,

@@ -2,6 +2,19 @@
 
 All notable changes to opentranscribe are documented here. Each release section below is what ships as the GitHub Release notes.
 
+## 0.6.0 - Unreleased
+
+iPhone Duo support: the journal and an entry side by side on the open display, the phone you know on the cover.
+
+- Two panes on the open display: a sidebar with Home and every settings page on the left, the journal or whatever you opened on the right. Opening an entry replaces the journal beside the sidebar and Back returns to it at the same day and place. Settings pages, reflections and the transcription screen open in the same pane.
+- Folding and unfolding reshape the layout without a cut: the panes travel to their new place, text wraps once at its new width, and content never sits on the fold or under the status column. Reduce Motion swaps instead.
+- Opening, closing and rotating keep your place: the journal stays on the day you were reading, an open entry keeps the line you were on, and a recording keeps running with its words and waveform.
+- The cover display works like an iPhone, with the app's usual layout, menus and recorder.
+- Recording on the open display is one centered column: timer, waveform, words and controls together, clear of the fold when the phone is half open.
+- Sheets on the open display rise from the bottom of the pane that opened them, keep the phone sheet's grabber and pull to dismiss, and follow the panes when you fold or unfold.
+- Headers and the week strip grow with large text instead of clipping.
+- On every iPhone, typing no longer rebuilds the whole journal on each keyboard frame.
+
 ## 0.5.0 - 2026-09-25
 
 A third engine, Whisper, that runs every language from one model you pick, on any iPhone.

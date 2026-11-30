@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter/physics.dart';
 
 /// Motion tokens. Themed so a theme can quiet the app, but the defaults are
 /// the app's voice: one gentle entrance and ease-out feedback. Every token
@@ -48,6 +49,15 @@ final class AppMotion {
     this.indicator = const Duration(milliseconds: 250),
     this.indicatorCurve = Curves.easeOutCubic,
     this.expand = const Duration(milliseconds: 260),
+    this.duoDetailFade = const Duration(milliseconds: 180),
+    this.duoDetailEnter = const Duration(milliseconds: 220),
+    this.duoDetailReduced = const Duration(milliseconds: 100),
+    this.duoDetailRise = 4.0,
+    this.duoDetailCurve = Curves.easeInOut,
+    this.duoEnterCurve = Curves.easeOutCubic,
+    this.duoDay = const Duration(milliseconds: 220),
+    this.duoReflow = const Duration(milliseconds: 450),
+    this.duoReflowCurve = const Cubic(0.2, 0, 0, 1),
     this.crossfade = const Duration(milliseconds: 200),
     this.pageDash = const Duration(milliseconds: 200),
     this.digitRoll = const Duration(milliseconds: 200),
@@ -124,6 +134,18 @@ final class AppMotion {
   /// Reduce-Motion behavior live in the widgets).
   final Duration expand;
   final Duration crossfade;
+  final Duration duoDetailFade;
+  final Duration duoDetailEnter;
+  final Duration duoDetailReduced;
+  final double duoDetailRise;
+  final Curve duoDetailCurve;
+  final Curve duoEnterCurve;
+  final Duration duoDay;
+
+  /// The week strip's spring, sampled over [duoDay].
+  Curve get duoDayCurve => _DuoDayCurve(duoDay);
+  final Duration duoReflow;
+  final Curve duoReflowCurve;
 
   /// The onboarding dash indicator's color and position glide.
   final Duration pageDash;
@@ -303,4 +325,30 @@ final class AppMotion {
   /// most of all: one spring for both, so the bar and the figures never part.
   /// Slower than [paneSpring] (0.6s response) so the space can be seen going.
   final SpringDescription storageSpring;
+}
+
+class _DuoDayCurve extends Curve {
+  const _DuoDayCurve(this.duration);
+
+  final Duration duration;
+
+  static final _spring = SpringSimulation(
+    const SpringDescription(mass: 1, stiffness: 900, damping: 60),
+    0,
+    1,
+    0,
+  );
+
+  @override
+  double transformInternal(double t) {
+    final seconds = duration.inMicroseconds / Duration.microsecondsPerSecond;
+    if (seconds <= 0) return t;
+    return _spring.x(t * seconds) / _spring.x(seconds);
+  }
+
+  @override
+  bool operator ==(Object other) => other is _DuoDayCurve && other.duration == duration;
+
+  @override
+  int get hashCode => duration.hashCode;
 }

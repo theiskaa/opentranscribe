@@ -1,11 +1,15 @@
 import 'package:flutter/widgets.dart';
+import 'package:opentranscribe/core/utils/duo_layout.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
 
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
+import 'package:opentranscribe/core/theming/type_scale.dart';
 import 'package:opentranscribe/core/theming/superellipse.dart';
 import 'package:opentranscribe/core/utils/haptics.dart';
 import 'package:opentranscribe/core/utils/week.dart';
 import 'package:opentranscribe/view/widgets/day_face.dart';
+import 'package:opentranscribe/view/widgets/safe_sides.dart';
 import 'package:opentranscribe/view/widgets/touchable.dart';
 
 /// The week strip in the home chrome, always visible. The soft border marks
@@ -46,7 +50,18 @@ class WeekCalendar extends StatefulWidget {
   final int homeTick;
 
   /// The strip's rendered height, for layouts that slide content under it.
-  static double heightOf(BuildContext context) => context.theme.calendar.cellHeight;
+  static double heightOf(BuildContext context) {
+    if (!duoJournalOf(context)) return DayFace.heightOf(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final ambient = DefaultTextStyle.of(context).style;
+    return duoDayHeight(
+      letterLine:
+          scaler.scale(AppType.caption.fontSize!) * AppType.lineHeightOf(AppType.caption, ambient),
+      numberLine:
+          scaler.scale(AppType.headline.fontSize!) *
+          AppType.lineHeightOf(AppType.headline, ambient),
+    );
+  }
 
   @override
   State<WeekCalendar> createState() => _WeekCalendarState();
@@ -180,17 +195,23 @@ class _WeekCalendarState extends State<WeekCalendar> {
           final days = [
             for (var i = 0; i < 7; i++) DateTime(start.year, start.month, start.day + i),
           ];
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-            child: _WeekRow(
-              days: days,
-              entryDays: widget.entryDays,
-              today: _today,
-              cursorDay: widget.cursorDay,
-              onTap: (day) {
-                Haptics.selection();
-                widget.onDayTap(day);
-              },
+          // Inside the page, so the strip pages from the window's edges while
+          // each week keeps clear of a side column.
+          return SafeSides(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: duoJournalOf(context) ? AppDuo.paneInset : AppSpacing.xl,
+              ),
+              child: _WeekRow(
+                days: days,
+                entryDays: widget.entryDays,
+                today: _today,
+                cursorDay: widget.cursorDay,
+                onTap: (day) {
+                  Haptics.selection();
+                  widget.onDayTap(day);
+                },
+              ),
             ),
           );
         },
@@ -219,6 +240,58 @@ class _WeekRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (duoJournalOf(context)) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final metrics = duoWeekMetrics(constraints.maxWidth);
+          final index = days.indexOf(cursorDay);
+          return Stack(
+            children: [
+              if (index >= 0)
+                // Travels by slot, not by rect: a resize moves the pill with
+                // the tiles instead of animating it after them.
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: index.toDouble(), end: index.toDouble()),
+                  duration: context.reduceMotion ? Duration.zero : context.theme.motion.duoDay,
+                  curve: context.theme.motion.duoDayCurve,
+                  builder: (context, slot, child) => Positioned.fromRect(
+                    rect: duoDaySlot(
+                      slot: slot,
+                      width: constraints.maxWidth,
+                      height: WeekCalendar.heightOf(context),
+                      direction: Directionality.of(context),
+                    ),
+                    child: child!,
+                  ),
+                  child: DecoratedBox(
+                    decoration: SuperellipseDecoration(
+                      borderRadius: AppDuo.dayRadius,
+                      color: context.theme.accent,
+                    ),
+                  ),
+                ),
+              Row(
+                children: [
+                  for (final (i, day) in days.indexed) ...[
+                    if (i > 0) SizedBox(width: metrics.gap),
+                    SizedBox(
+                      width: metrics.cell,
+                      child: _DuoDayTile(
+                        day: day,
+                        hasEntries: entryDays.contains(day),
+                        today: day == today,
+                        selected: day == cursorDay,
+                        onTap: onTap,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          );
+        },
+      );
+    }
     final gap = context.theme.calendar.tileGap;
     return Row(
       children: [
@@ -292,6 +365,45 @@ class _DayTile extends StatelessWidget {
           letterColor: letterColor,
           numberColor: numberColor,
           dot: isToday ? tokens.todayDot : null,
+        ),
+      ),
+    );
+  }
+}
+
+class _DuoDayTile extends StatelessWidget {
+  const _DuoDayTile({
+    required this.day,
+    required this.hasEntries,
+    required this.today,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final bool hasEntries;
+  final bool today;
+  final bool selected;
+  final ValueChanged<DateTime> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.theme;
+    final foreground = selected
+        ? theme.onAccent
+        : today
+        ? theme.accent
+        : theme.textSecondary;
+    return Semantics(
+      selected: selected,
+      child: Touchable(
+        onTap: hasEntries || today ? () => onTap(day) : null,
+        child: DayFace(
+          day: day,
+          cellHeight: WeekCalendar.heightOf(context),
+          letterColor: foreground,
+          numberColor: foreground,
+          dot: hasEntries ? (selected ? theme.onAccent : theme.accent) : null,
         ),
       ),
     );

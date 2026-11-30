@@ -89,6 +89,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get homeSetupChangeEngine => 'エンジンを変更';
 
   @override
+  String get homeNavigation => 'ホーム';
+
+  @override
   String get homeSetupRecord => '下に引くか波形をタップして、最初の録音を始めましょう。';
 
   @override
@@ -1427,7 +1430,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get recordButton => '新しいエントリー';
 
   @override
-  String get recordCloseButton => 'キャンセル';
+  String get recordCloseButton => '閉じる';
 
   @override
   String get recordRestartButton => 'やり直す';
@@ -1539,4 +1542,19 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get continueEntryBusy => 'このエントリはまだ文字起こし中です。';
+
+  @override
+  String get settingsButton => '設定';
+
+  @override
+  String get appearanceModeButton => '外観モード';
+
+  @override
+  String get sheetCloseButton => '閉じる';
+
+  @override
+  String get duoJournalToday => '今日';
+
+  @override
+  String get duoJournalYesterday => '昨日';
 }

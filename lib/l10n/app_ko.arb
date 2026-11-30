@@ -25,6 +25,7 @@
   "retranscribeCancelledNote": "도중에 중지되었습니다. 다시 실행하면 이어서 진행됩니다.",
   "delete": "삭제",
   "homeSetupChangeEngine": "엔진 변경",
+  "homeNavigation": "홈",
   "homeSetupRecord": "아래로 당기거나 파형을 탭해 첫 기록을 녹음해 보세요.",
   "homeSetupModelLands": "지금 녹음할 수 있습니다. {model} 모델이 이 iPhone에 준비되면 전사됩니다.",
   "homeSetupFixFirst": "위에 표시된 문제를 해결하거나 다른 엔진을 고르세요.",
@@ -416,7 +417,7 @@
   "menuButton": "더 보기",
   "languageMenuButton": "언어",
   "recordButton": "새 항목",
-  "recordCloseButton": "취소",
+  "recordCloseButton": "닫기",
   "recordRestartButton": "다시 시작",
   "recordPauseButton": "일시 정지",
   "recordResumeButton": "재개",
@@ -451,5 +452,10 @@
   "continueUntranscribedBody": "녹음은 이어졌지만 방금 추가한 말은 전사되지 않았습니다. 다시 전사하면 전체를 들을 수 있습니다.",
   "continueSavedSeparatelyLabel": "새 항목으로 저장됨",
   "continueSavedSeparatelyBody": "새 녹음을 이 항목에 합칠 수 없어 따로 저장했습니다.",
-  "continueEntryBusy": "이 항목은 아직 전사 중입니다."
+  "continueEntryBusy": "이 항목은 아직 전사 중입니다.",
+  "settingsButton": "설정",
+  "appearanceModeButton": "화면 모드",
+  "sheetCloseButton": "닫기",
+  "duoJournalToday": "오늘",
+  "duoJournalYesterday": "어제"
 }

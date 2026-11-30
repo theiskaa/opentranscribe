@@ -1,4 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
+import 'package:flutter/semantics.dart';
 import 'package:liquid/liquid.dart';
 
 import 'package:opentranscribe/core/state/theme_cubit.dart';
@@ -7,6 +9,8 @@ import 'package:opentranscribe/core/utils/platform_caps.dart';
 import 'package:opentranscribe/view/widgets/app_icon.dart';
 import 'package:opentranscribe/view/widgets/app_scaffold.dart';
 import 'package:opentranscribe/view/widgets/touchable.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/view/widgets/side_column.dart';
 
 /// The floating action disc: home's record button and the entry screen's edit
 /// exit wear the same one. On iOS 26 it is the native Liquid Glass circle so
@@ -34,8 +38,15 @@ class GlassFab extends StatelessWidget {
 
   static const double size = AppSizes.fab;
 
-  /// How far the disc floats in from the screen's side.
+  /// How far the disc floats in from the safe edge.
   static const double floatInset = AppSpacing.xl;
+
+  /// The disc's `right` offset in a stack spanning the window: [floatInset]
+  /// past the right safe inset, so a side status column never covers it.
+  static double rightFor(EdgeInsets padding) => floatInset + padding.right;
+
+  /// [rightFor] from [context]'s safe area.
+  static double rightOf(BuildContext context) => rightFor(MediaQuery.paddingOf(context));
 
   /// Where content under a floating disc must end so its last line clears
   /// the disc: the disc's seat, the disc, and a breath above it.
@@ -91,6 +102,48 @@ class GlassFab extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class GlassFabPosition extends StatelessWidget {
+  const GlassFabPosition({required this.child, this.keyboard = 0, this.home = false, super.key});
+
+  final Widget child;
+  final double keyboard;
+  final bool home;
+
+  @override
+  Widget build(BuildContext context) {
+    final panes = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout);
+    final scope = PaneScope.maybeOf(context);
+    final column = panes?.layout.sideColumn;
+    if (home && column != null) {
+      final rect = journalRecordSlot(
+        column,
+        size: duoInnerOf(context) ? AppDuo.barItem : AppSizes.fab,
+      );
+      return Positioned.fromRect(
+        rect: toPaneLocal(rect, scope),
+        child: Offstage(
+          offstage: rect.isEmpty,
+          child: Semantics(container: true, sortKey: const OrdinalSortKey(2), child: child),
+        ),
+      );
+    }
+    final seat = column != null && scope?.pane.barToSideColumn == true
+        ? journalRecordSlot(column, keyboard: keyboard)
+        : Rect.zero;
+    if (!seat.isEmpty) {
+      return Positioned.fromRect(
+        rect: toPaneLocal(seat, scope),
+        child: Semantics(container: true, sortKey: const OrdinalSortKey(2), child: child),
+      );
+    }
+    return Positioned(
+      right: GlassFab.rightOf(context),
+      bottom: keyboard + AppScaffold.bottomControlOf(context),
+      child: Semantics(child: child),
     );
   }
 }

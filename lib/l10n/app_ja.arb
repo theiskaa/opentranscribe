@@ -25,6 +25,7 @@
   "retranscribeCancelledNote": "途中で停止しました。再実行すると続きから再開します。",
   "delete": "削除",
   "homeSetupChangeEngine": "エンジンを変更",
+  "homeNavigation": "ホーム",
   "homeSetupRecord": "下に引くか波形をタップして、最初の録音を始めましょう。",
   "homeSetupModelLands": "今すぐ録音できます。{model} がこの iPhone に入ると文字起こしされます。",
   "homeSetupFixFirst": "上に表示された内容を解決するか、別のエンジンを選んでください。",
@@ -416,7 +417,7 @@
   "menuButton": "その他",
   "languageMenuButton": "言語",
   "recordButton": "新しいエントリー",
-  "recordCloseButton": "キャンセル",
+  "recordCloseButton": "閉じる",
   "recordRestartButton": "やり直す",
   "recordPauseButton": "一時停止",
   "recordResumeButton": "再開",
@@ -451,5 +452,10 @@
   "continueUntranscribedBody": "録音は追加されましたが、追加した言葉は文字起こしされませんでした。再文字起こしですべてを聞き取れます。",
   "continueSavedSeparatelyLabel": "新しいエントリとして保存",
   "continueSavedSeparatelyBody": "新しい録音はこのエントリに結合できなかったため、単独で保存しました。",
-  "continueEntryBusy": "このエントリはまだ文字起こし中です。"
+  "continueEntryBusy": "このエントリはまだ文字起こし中です。",
+  "settingsButton": "設定",
+  "appearanceModeButton": "外観モード",
+  "sheetCloseButton": "閉じる",
+  "duoJournalToday": "今日",
+  "duoJournalYesterday": "昨日"
 }

@@ -5,27 +5,24 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:opentranscribe/core/models/pane_layout.dart';
+import 'package:opentranscribe/core/routes/pane_stack.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/component_themes.dart';
+import 'package:opentranscribe/core/utils/duo_layout.dart';
+import 'package:opentranscribe/l10n/generated/app_localizations.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/view/widgets/pane_glide.dart';
+import 'package:opentranscribe/view/widgets/safe_sides.dart';
 
 /// Whether [context]'s route is still the top one. Every sheet opener asks
 /// first: two pointers landing on two openers in one frame would otherwise
 /// stack two sheets.
 bool isTopRoute(BuildContext context) => ModalRoute.of(context)?.isCurrent ?? true;
 
-/// A bottom sheet sized to its content, flush to the screen's edges with only
-/// its top corners rounded. It rises, settles, and leaves on
-/// [AppMotion.sheetSpring], seeded with the finger's release velocity so a
-/// drag and its settle read as one motion; Reduce Motion swaps the travel for
-/// a scrim fade. Resolves to whatever the content pops with, or null when
-/// dismissed by the scrim or a downward drag.
-///
-/// [backdrop] paints inside the panel's clip, behind the grabber and the
-/// content, ignoring pointers and holding still while the content scrolls.
-/// [footer] sits below the scroll view, so what the sheet is for stays
-/// reachable however tall its content grows. [tall] raises the panel's cap for
-/// a sheet with more to say than a message.
+/// Presents a bottom sheet in its source pane, with a pinned optional footer.
+/// Dismissal resolves to null unless the content supplies a result.
 Future<T?> showAppSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -35,22 +32,81 @@ Future<T?> showAppSheet<T>(
   bool tall = false,
 }) {
   final motion = context.motionNow;
-  final barrier = context.themeNow.barrier;
-  final reduce = context.reduceMotion;
+  final reduce =
+      context.getInheritedWidgetOfExactType<MediaQuery>()?.data.disableAnimations ?? false;
+  final opener = context.getInheritedWidgetOfExactType<PaneScope>();
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: '',
-    barrierColor: barrier,
-    // The route only fades the scrim; the sheet drives its own travel and
-    // rides this duration out when popped mid-flight. Under Reduce Motion the
-    // sheet joins the fade instead of travelling.
+    barrierLabel: AppLocalizations.of(context)!.sheetCloseButton,
+    barrierColor: context.themeNow.barrier,
     transitionDuration: motion.sheetScrim,
-    pageBuilder: (context, animation, secondaryAnimation) =>
-        _SheetBody(builder: builder, inset: inset, backdrop: backdrop, footer: footer, tall: tall),
+    pageBuilder: (context, animation, secondaryAnimation) => _AppSheetFrame(
+      opener: opener?.role,
+      journalContent: opener?.journalContent ?? false,
+      child: _SheetBody(
+        builder: builder,
+        inset: inset,
+        backdrop: backdrop,
+        footer: footer,
+        tall: tall,
+      ),
+    ),
     transitionBuilder: (context, animation, secondaryAnimation, child) =>
         reduce ? FadeTransition(opacity: animation, child: child) : child,
   );
+}
+
+/// Where a sheet's panel sits: a capped bottom sheet in its pane on the Duo's
+/// inner display in every pose ([duoInnerDisplay]), the whole region (a
+/// phone's or the cover's window, beneath any status column) everywhere else.
+Rect appSheetRegion({required bool innerDisplay, required SheetReflow sheet}) =>
+    innerDisplay ? duoSheetFrame(region: sheet.region, padding: sheet.padding) : sheet.region;
+
+/// The pane a sheet belongs to, from the role of what opened it: the journal
+/// lives in the detail pane in split and in the leading one otherwise, so a
+/// sheet opened from it follows it across an unfold.
+PaneRole? sheetSource({
+  required PaneRole? opener,
+  required bool journalContent,
+  required PaneMode mode,
+}) => journalContent ? (mode == PaneMode.split ? PaneRole.detail : PaneRole.leading) : opener;
+
+class _AppSheetFrame extends StatelessWidget {
+  const _AppSheetFrame({required this.child, required this.journalContent, this.opener});
+
+  final Widget child;
+  final PaneRole? opener;
+  final bool journalContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final panes = PaneLayoutScope.maybeTrackerOf(context);
+    if (panes == null) {
+      return ModalFrame(
+        region: Offset.zero & MediaQuery.sizeOf(context),
+        sourcePane: opener,
+        child: child,
+      );
+    }
+    final source = sheetSource(
+      opener: opener,
+      journalContent: journalContent,
+      mode: panes.layout.mode,
+    );
+    final glide = PaneGlide.of(context);
+    Rect regionOf(PaneReflow reflow) =>
+        appSheetRegion(innerDisplay: panes.innerDisplay, sheet: reflow.sheetFor(source));
+    // The panel lays out once in its target region and is clipped to the
+    // region as it glides, so it never slices on a target it has not reached.
+    return ModalFrame(
+      region: regionOf(glide.target),
+      frame: regionOf(glide.shown),
+      alignment: Alignment.bottomCenter,
+      sourcePane: source,
+      child: child,
+    );
+  }
 }
 
 /// The exit spring's target, past fully-offscreen on purpose: the route's
@@ -242,7 +298,7 @@ class _SheetBodyState extends State<_SheetBody>
     super.didChangeDependencies();
     if (_entered) return;
     _entered = true;
-    if (context.reduceMotion) {
+    if (context.getInheritedWidgetOfExactType<MediaQuery>()?.data.disableAnimations ?? false) {
       _frac.value = 0;
     } else {
       _spring(to: 0);
@@ -256,7 +312,9 @@ class _SheetBodyState extends State<_SheetBody>
   void _onRouteStatus(AnimationStatus status) {
     if (status != AnimationStatus.reverse || _leaving || !mounted) return;
     _leaving = true;
-    if (!context.reduceMotion) _spring(to: _exitTarget);
+    if (!(context.getInheritedWidgetOfExactType<MediaQuery>()?.data.disableAnimations ?? false)) {
+      _spring(to: _exitTarget);
+    }
   }
 
   void _spring({required double to, double velocity = 0}) {
@@ -280,14 +338,14 @@ class _SheetBodyState extends State<_SheetBody>
   @override
   void dragBy(double delta) {
     final height = _height;
-    if (_leaving || height == null) return;
+    if (_leaving || height == null || height == 0) return;
     _frac.value = (_frac.value + delta / height).clamp(0.0, double.infinity);
   }
 
   @override
   void release(double velocity) {
     final height = _height;
-    if (_leaving || height == null) return;
+    if (_leaving || height == null || height == 0) return;
     final sheet = context.themeNow.sheet;
     if (_frac.value * height > sheet.dismissDrag || velocity > sheet.flingVelocity) {
       // Pop now so the scrim fades while the sheet springs away at the
@@ -329,10 +387,13 @@ class _SheetBodyState extends State<_SheetBody>
   @override
   Widget build(BuildContext context) {
     final sheet = context.theme.sheet;
-    final radius = BorderRadius.vertical(top: Radius.circular(sheet.radius));
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(sheet.radius)),
+    );
     final screenHeight = MediaQuery.sizeOf(context).height;
-    // No framework scaffold insets for the IME here, so a sheet holding a
-    // text field must clear the keyboard itself.
+    final padding = MediaQuery.paddingOf(context);
+    final layout = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout)?.layout;
+    final paneSheet = layout?.mode == PaneMode.split || layout?.fold != null;
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     // A drop while the route itself moves is never a teardown: a sheet opening
     // over a focused field takes that keyboard with it, and one on its way out
@@ -346,6 +407,13 @@ class _SheetBodyState extends State<_SheetBody>
     );
     _watchDrop(inset);
     final keyboard = _heldKeyboard;
+    final maxHeight = math.min(
+      paneSheet ? math.max(0.0, screenHeight - padding.top) : screenHeight,
+      screenHeight * (widget.tall ? sheet.tallMaxHeightFraction : sheet.maxHeightFraction) +
+          keyboard,
+    );
+    final bottom = keyboard + padding.bottom + AppSpacing.xxl;
+    final seat = _grabberSeat(sheet) + AppSpacing.xxl;
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -358,26 +426,12 @@ class _SheetBodyState extends State<_SheetBody>
           onVerticalDragEnd: (d) => release(d.primaryVelocity ?? 0),
           child: ConstrainedBox(
             key: _panel,
-            constraints: BoxConstraints(
-              // The panel stays flush to the bottom edge and grows by the
-              // keyboard inset instead of being lifted clear of it: its own
-              // fill then covers the gap the IME's animation curve would
-              // otherwise open under it. The visible part above the
-              // keyboard is still capped at the fraction.
-              maxHeight: math.min(
-                screenHeight,
-                screenHeight *
-                        (widget.tall ? sheet.tallMaxHeightFraction : sheet.maxHeightFraction) +
-                    keyboard,
-              ),
-            ),
+            constraints: BoxConstraints(maxHeight: maxHeight),
             child: Container(
               width: double.infinity,
-              decoration: BoxDecoration(color: sheet.background, borderRadius: radius),
-              child: ClipRRect(
-                borderRadius: radius,
-                // Passthrough, so the column still takes the panel's tight
-                // width: a stack's own loose constraints would shrink-wrap it.
+              decoration: ShapeDecoration(color: sheet.background, shape: shape),
+              child: ClipPath(
+                clipper: ShapeBorderClipper(shape: shape),
                 child: Stack(
                   fit: StackFit.passthrough,
                   children: [
@@ -387,43 +441,47 @@ class _SheetBodyState extends State<_SheetBody>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Flexible(
-                          child: SingleChildScrollView(
-                            controller: _scroll,
-                            // Under the grabber's seat, so content rests where it
-                            // always did yet scrolls on up to the panel's edge.
-                            padding: EdgeInsets.fromLTRB(
-                              widget.inset,
-                              _grabberSeat(sheet) + AppSpacing.xxl,
-                              widget.inset,
-                              // Under a keyboard the framework already zeroes
-                              // padding.bottom, so this clears the IME; without
-                              // one it clears the home indicator. A footer
-                              // takes that job when the sheet has one.
-                              widget.footer != null
-                                  ? AppSpacing.lg
-                                  : keyboard +
-                                        MediaQuery.paddingOf(context).bottom +
-                                        AppSpacing.xxl,
+                          child: SafeSides.scroll(
+                            builder: (context, sides) => SingleChildScrollView(
+                              controller: _scroll,
+                              padding:
+                                  EdgeInsets.fromLTRB(
+                                    widget.inset,
+                                    seat,
+                                    widget.inset,
+                                    widget.footer != null ? AppSpacing.lg : bottom,
+                                  ) +
+                                  sides,
+                              child: Builder(builder: widget.builder),
                             ),
-                            child: widget.builder(context),
                           ),
                         ),
-                        // The footer's own gutter and floor, not the cards':
-                        // its button sits where a message sheet's does.
                         if (widget.footer != null)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              AppSpacing.xxl,
-                              0,
-                              AppSpacing.xxl,
-                              keyboard + MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: paneSheet
+                                  ? math.max(0, maxHeight - seat)
+                                  : double.infinity,
                             ),
-                            child: widget.footer!(context),
+                            child: SingleChildScrollView(
+                              physics: paneSheet
+                                  ? const ClampingScrollPhysics()
+                                  : const NeverScrollableScrollPhysics(),
+                              child: SafeSides(
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    AppSpacing.xxl,
+                                    0,
+                                    AppSpacing.xxl,
+                                    bottom,
+                                  ),
+                                  child: Builder(builder: widget.footer!),
+                                ),
+                              ),
+                            ),
                           ),
                       ],
                     ),
-                    // The grabber floats over the content, the one affordance
-                    // that says this drags down, with nothing drawn behind it.
                     Positioned(
                       top: AppSpacing.sm,
                       left: 0,

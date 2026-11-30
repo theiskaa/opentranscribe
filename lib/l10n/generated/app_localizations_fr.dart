@@ -94,6 +94,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeSetupChangeEngine => 'Changer de moteur';
 
   @override
+  String get homeNavigation => 'Accueil';
+
+  @override
   String get homeSetupRecord =>
       'Tirez vers le bas, ou touchez la forme d\'onde, pour enregistrer votre première entrée.';
 
@@ -1557,7 +1560,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get recordButton => 'Nouvelle entrée';
 
   @override
-  String get recordCloseButton => 'Annuler';
+  String get recordCloseButton => 'Fermer';
 
   @override
   String get recordRestartButton => 'Recommencer';
@@ -1677,4 +1680,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get continueEntryBusy => 'Cette entrée est encore en cours de transcription.';
+
+  @override
+  String get settingsButton => 'Réglages';
+
+  @override
+  String get appearanceModeButton => 'Mode d’apparence';
+
+  @override
+  String get sheetCloseButton => 'Fermer';
+
+  @override
+  String get duoJournalToday => 'Aujourd’hui';
+
+  @override
+  String get duoJournalYesterday => 'Hier';
 }

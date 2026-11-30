@@ -113,6 +113,8 @@
   "@homeSetupChangeEngine": {
     "description": "The link under the empty journal's Speaking card that opens the engine picker"
   },
+  "homeNavigation": "Home",
+  "@homeNavigation": {"description": "Permanent navigation action returning to the main journal without a selected detail."},
   "homeSetupRecord": "Pull down, or tap the waveform, to record your first entry.",
   "@homeSetupRecord": {
     "description": "The empty journal's last line when recording will work as set"
@@ -2039,7 +2041,7 @@
   "@recordButton": {
     "description": "VoiceOver name of the floating record disc on home"
   },
-  "recordCloseButton": "Cancel",
+  "recordCloseButton": "Close",
   "@recordCloseButton": {
     "description": "VoiceOver name of the recorder control that leaves the take"
   },
@@ -2200,5 +2202,25 @@
   "continueEntryBusy": "This entry is still being transcribed.",
   "@continueEntryBusy": {
     "description": "Recorder notice when the entry to continue is mid-transcription"
+  },
+  "settingsButton": "Settings",
+  "appearanceModeButton": "Appearance mode",
+  "@settingsButton": {
+    "description": "Accessibility label for the journal settings gear."
+  },
+  "@appearanceModeButton": {
+    "description": "Accessibility label for the appearance mode menu."
+  },
+  "sheetCloseButton": "Close",
+  "@sheetCloseButton": {
+    "description": "Accessibility label for the scrim that dismisses a bottom sheet"
+  },
+  "duoJournalToday": "Today",
+  "@duoJournalToday": {
+    "description": "Today heading for the Duo journal column and its pinned day group"
+  },
+  "duoJournalYesterday": "Yesterday",
+  "@duoJournalYesterday": {
+    "description": "Yesterday heading for a pinned day group in the Duo journal column"
   }
 }

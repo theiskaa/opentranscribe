@@ -25,6 +25,7 @@
   "retranscribeCancelledNote": "Parado a meio. Voltar a executar retoma onde ficou.",
   "delete": "Eliminar",
   "homeSetupChangeEngine": "Alterar motor",
+  "homeNavigation": "Início",
   "homeSetupRecord": "Puxe para baixo, ou toque na forma de onda, para gravar a sua primeira entrada.",
   "homeSetupModelLands": "Pode gravar já. O texto chega assim que o {model} estiver neste iPhone.",
   "homeSetupFixFirst": "Resolva o que está indicado acima, ou escolha outro motor.",
@@ -416,7 +417,7 @@
   "menuButton": "Mais",
   "languageMenuButton": "Idioma",
   "recordButton": "Nova entrada",
-  "recordCloseButton": "Cancelar",
+  "recordCloseButton": "Fechar",
   "recordRestartButton": "Recomeçar",
   "recordPauseButton": "Pausar",
   "recordResumeButton": "Retomar",
@@ -451,5 +452,10 @@
   "continueUntranscribedBody": "A gravação cresceu, mas as palavras que acabou de acrescentar não foram transcritas. Retranscreva para ouvir tudo.",
   "continueSavedSeparatelyLabel": "Guardado como nova entrada",
   "continueSavedSeparatelyBody": "A nova gravação não pôde ser junta a esta entrada, por isso foi guardada à parte.",
-  "continueEntryBusy": "Esta entrada ainda está a ser transcrita."
+  "continueEntryBusy": "Esta entrada ainda está a ser transcrita.",
+  "settingsButton": "Ajustes",
+  "appearanceModeButton": "Modo de aparência",
+  "sheetCloseButton": "Fechar",
+  "duoJournalToday": "Hoje",
+  "duoJournalYesterday": "Ontem"
 }

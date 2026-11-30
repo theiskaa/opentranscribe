@@ -6,8 +6,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import 'package:opentranscribe/core/app/deps.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
+import 'package:opentranscribe/core/models/display_signal.dart';
+import 'package:opentranscribe/core/utils/display_hold.dart';
+import 'package:opentranscribe/core/utils/pane_geometry.dart';
+import 'package:opentranscribe/view/layouts/home/components/journal_chrome.dart';
+import 'package:opentranscribe/view/widgets/pane_host.dart';
 import 'package:opentranscribe/core/state/app_language_cubit.dart';
 import 'package:opentranscribe/core/state/batch_progress_cubit.dart';
+import 'package:opentranscribe/core/state/display_cubit.dart';
 import 'package:opentranscribe/core/state/engines_cubit.dart';
 import 'package:opentranscribe/core/state/entries_cubit.dart';
 import 'package:opentranscribe/core/state/home_cubit.dart';
@@ -58,7 +65,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // The native wave collapses over a home that has painted, never over the
       // frames building it.
-      unawaited(Deps.i.splashHandoff.finish());
+      unawaited(_finishSplash());
       // A launch the user asked to record in opens the sheet over a built
       // journal, ahead of the decrypt below.
       unawaited(Deps.i.intentActionService.serve());
@@ -69,6 +76,18 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       // one are the ones the user is watching.
       unawaited(Deps.launchMaintenance());
     });
+  }
+
+  /// On iOS 27.1 the first frames can precede the display's first reading,
+  /// laid out as a phone; the splash then waits for one, briefly, and for the
+  /// frame that lays it out.
+  Future<void> _finishSplash() async {
+    final display = Deps.i.displayMonitor;
+    if (!display.hasAnswered) {
+      await display.answered.timeout(displayLaunchWait, onTimeout: () {});
+      if (display.current.supported) await WidgetsBinding.instance.endOfFrame;
+    }
+    await Deps.i.splashHandoff.finish();
   }
 
   @override
@@ -186,6 +205,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         // Root-scoped so the Reflections screen and the home card (separate
         // routes) read one source.
         BlocProvider.value(value: _reflectionsCubit),
+        // Eager so the closed device's width is learned from launch on, before
+        // anything reads it; the constructor only subscribes.
+        BlocProvider(lazy: false, create: (_) => DisplayCubit(monitor: Deps.i.displayMonitor)),
       ],
       child: BlocBuilder<ThemeCubit, ThemeState>(
         // The app-level chrome only depends on the resolved theme; skip
@@ -218,19 +240,63 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                 final reduceMotion =
                     media.disableAnimations ||
                     WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.reduceMotion;
-                return MediaQuery(
-                  data: media.copyWith(disableAnimations: reduceMotion),
-                  // Above the router's navigator, so it also tints the text
-                  // selection handles and menu, which render in the root
-                  // overlay.
-                  child: SelectionTheme(
-                    accent: theme.accent,
-                    brightness: theme.brightness,
-                    child: DefaultTextStyle(
-                      style: AppType.body.copyWith(color: theme.text),
-                      child: child ?? const SizedBox.shrink(),
-                    ),
+                final display = context.watch<DisplayCubit>().state;
+                return _DisplayHold(
+                  live: DisplayFrame(
+                    signal: display.signal,
+                    size: media.size,
+                    padding: media.padding,
+                    viewPadding: media.viewPadding,
                   ),
+                  builder: (context, frame, held) {
+                    final signal = frame.signal;
+                    final shown = media.copyWith(
+                      size: frame.size,
+                      padding: frame.padding,
+                      viewPadding: frame.viewPadding,
+                      disableAnimations: reduceMotion,
+                    );
+                    final layout = paneLayoutFor(
+                      PaneInputs(
+                        size: frame.size,
+                        padding: frame.padding,
+                        signal: signal,
+                        bodySize: media.textScaler.scale(AppType.body.fontSize!),
+                        closedContentWidth: display.closedContentWidth,
+                      ),
+                    );
+                    // A held frame can be smaller than the window it waits in.
+                    return ColoredBox(
+                      color: held ? theme.background : theme.background.withValues(alpha: 0),
+                      child: PaneHost(
+                        layout: layout,
+                        media: shown,
+                        settled: frame.settled,
+                        supported: signal.supported,
+                        reduceTransparency: signal.reduceTransparency,
+                        regular: signal.horizontal == SizeClass.regular,
+                        innerDisplay: frame.innerDisplay,
+                        cover: frame.cover,
+                        router: Deps.i.router.config,
+                        observer: Deps.i.router.paneObserver,
+                        chrome: (_) => JournalChrome(observer: Deps.i.router.paneObserver),
+                        child: MediaQuery(
+                          data: shown,
+                          // Above the router's navigator, so it also tints the
+                          // text selection handles and menu, which render in
+                          // the root overlay.
+                          child: SelectionTheme(
+                            accent: theme.accent,
+                            brightness: theme.brightness,
+                            child: DefaultTextStyle(
+                              style: AppType.body.copyWith(color: theme.text),
+                              child: child ?? const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -238,5 +304,67 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+}
+
+/// Lays the panes out on the last settled Duo display while a resized
+/// window waits for the reading that describes it ([displayFrameFor]), for
+/// at most [displayHoldLimit].
+class _DisplayHold extends StatefulWidget {
+  const _DisplayHold({required this.live, required this.builder});
+
+  final DisplayFrame live;
+  final Widget Function(BuildContext context, DisplayFrame frame, bool held) builder;
+
+  @override
+  State<_DisplayHold> createState() => _DisplayHoldState();
+}
+
+class _DisplayHoldState extends State<_DisplayHold> {
+  DisplayFrame? _settled;
+  Timer? _limit;
+  bool _expired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _observe();
+  }
+
+  @override
+  void didUpdateWidget(_DisplayHold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.live != widget.live) _observe();
+  }
+
+  void _observe() {
+    final live = widget.live;
+    if (!live.signal.supported || live.settled) {
+      _settled = live.signal.supported ? live : null;
+      _release();
+      return;
+    }
+    if (!displayHolds(live: live, held: _settled)) return _release();
+    _limit ??= Timer(displayHoldLimit, () {
+      if (mounted) setState(() => _expired = true);
+    });
+  }
+
+  void _release() {
+    _limit?.cancel();
+    _limit = null;
+    _expired = false;
+  }
+
+  @override
+  void dispose() {
+    _limit?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final frame = displayFrameFor(live: widget.live, held: _settled, expired: _expired);
+    return widget.builder(context, frame, frame != widget.live);
   }
 }

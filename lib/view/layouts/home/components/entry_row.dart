@@ -1,6 +1,11 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:opentranscribe/core/models/entry.dart';
+import 'package:opentranscribe/core/utils/duo_layout.dart';
+import 'package:opentranscribe/core/theming/duo_theme.dart';
+import 'package:opentranscribe/core/utils/haptics.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
@@ -8,6 +13,8 @@ import 'package:opentranscribe/l10n/generated/app_localizations.dart';
 import 'package:opentranscribe/view/widgets/seam_padding.dart';
 import 'package:opentranscribe/view/widgets/delete_swipe.dart';
 import 'package:opentranscribe/view/widgets/formatting.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/core/routes/routes.dart';
 
 /// One record in the home list. There is no card and no border: a day's records
 /// hang off a single hairline RAIL in the left gutter, each marked by a node on
@@ -53,20 +60,81 @@ class EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return DeleteSwipe(
-      id: entry.id,
-      openId: openId,
-      onTap: onTap,
-      onDelete: () => onDelete(entry),
-      onExitStart: onDeleteStart,
-      label: l10n.delete,
-      // Behind the record: the rail and its node are the list's structure, so
-      // they hold still while the record slides. The swipe wraps only the text
-      // column (right of the gutter), so the record never reaches the rail;
-      // the frame ties rail, gutter and day gap to the row's exit.
-      frame: (context, swipe) =>
-          EntryRail(last: last, leadStyle: EntryRowBody.leadStyleOf(entry), child: swipe),
-      child: EntryRowBody(entry: entry),
+    final selected = PaneSelectionScope.isSelected(
+      context,
+      Uri(path: Routes.entry.replaceFirst(':id', entry.id)),
+    );
+    final inner = duoJournalOf(context);
+    return Semantics(
+      selected:
+          PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split
+          ? selected
+          : null,
+      child: DeleteSwipe(
+        id: entry.id,
+        openId: openId,
+        onTap: () {
+          if (inner) Haptics.selection();
+          onTap();
+        },
+        onDelete: () => onDelete(entry),
+        onExitStart: onDeleteStart,
+        label: l10n.delete,
+        // Behind the record: the rail and its node are the list's structure, so
+        // they hold still while the record slides. The swipe wraps only the text
+        // column (right of the gutter), so the record never reaches the rail;
+        // the frame ties rail, gutter and day gap to the row's exit.
+        frame: (context, swipe) => inner
+            ? _DuoEntryFrame(separator: !last, child: swipe)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: selected ? context.theme.calendar.tileFill : null,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: EntryRail(
+                  last: last,
+                  leadStyle: EntryRowBody.leadStyleOf(entry),
+                  child: swipe,
+                ),
+              ),
+        child: EntryRowBody(entry: entry),
+      ),
+    );
+  }
+}
+
+class _DuoEntryFrame extends StatelessWidget {
+  const _DuoEntryFrame({required this.separator, required this.child});
+
+  final bool separator;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDuo.selectionInset,
+        vertical: AppDuo.selectionVerticalInset,
+      ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDuo.rowHorizontalInset,
+              vertical: AppDuo.rowVerticalInset,
+            ),
+            child: child,
+          ),
+          if (separator)
+            Positioned(
+              left: AppDuo.rowHorizontalInset,
+              right: AppDuo.rowHorizontalInset,
+              bottom: 0,
+              height: AppDuo.separatorWidth,
+              child: ColoredBox(color: context.theme.duo.separator),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -102,6 +170,9 @@ class EntryRowBody extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final excerpt = entry.readableText?.trim() ?? '';
     final title = entry.title;
+    if (duoJournalOf(context)) {
+      return _DuoEntryWords(entry: entry);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,6 +244,15 @@ class EntryRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.theme.entryList;
+    if (duoJournalOf(context)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDuo.selectionInset + AppDuo.rowHorizontalInset,
+          vertical: DuoTheme.rowInset,
+        ),
+        child: child,
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
       child: CustomPaint(
@@ -332,4 +412,74 @@ class _RailPainter extends CustomPainter {
       old.railWidth != railWidth ||
       old.nodeSize != nodeSize ||
       old.nodeCenter != nodeCenter;
+}
+
+final _rowTexts = DuoRowTexts();
+
+class _DuoEntryWords extends StatelessWidget {
+  const _DuoEntryWords({required this.entry});
+
+  final Entry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.theme;
+    final locale = localeTag(context);
+    final time = formatTime(entry.createdAt, locale);
+    final metadata = theme.textSecondary;
+    final metaStyle = AppType.digits(DuoTheme.rowMetadata).copyWith(color: metadata);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final timeWidth = duoTextWidth(
+          time,
+          style: metaStyle,
+          scaler: MediaQuery.textScalerOf(context),
+        );
+        final words = _rowTexts.of(
+          id: entry.id,
+          title: entry.title,
+          text: entry.readableText ?? '',
+          width: (constraints.maxWidth - timeWidth - AppSpacing.sm).clamp(
+            0.0,
+            constraints.maxWidth,
+          ),
+          scaler: MediaQuery.textScalerOf(context),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: Text(
+                    words.title.isEmpty
+                        ? AppLocalizations.of(context)!.entryUntranscribed
+                        : words.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DuoTheme.rowTitle.copyWith(color: theme.text),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Text(time, style: metaStyle),
+              ],
+            ),
+            if (words.preview.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                words.preview,
+                maxLines: DuoTheme.previewLines,
+                overflow: TextOverflow.ellipsis,
+                style: DuoTheme.preview.copyWith(color: metadata),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.xxs),
+            Text(formatDurationCompact(entry.duration), style: metaStyle),
+          ],
+        );
+      },
+    );
+  }
 }

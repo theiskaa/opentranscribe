@@ -1,6 +1,11 @@
 import 'package:flutter/widgets.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
+import 'package:opentranscribe/view/layouts/home/components/journal_content_top.dart';
+import 'package:opentranscribe/core/utils/haptics.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:opentranscribe/core/models/reflection.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
@@ -13,6 +18,8 @@ import 'package:opentranscribe/view/widgets/dither_card.dart';
 import 'package:opentranscribe/view/widgets/formatting.dart';
 import 'package:opentranscribe/view/widgets/touchable.dart';
 import 'package:reflections/reflections.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/core/routes/routes.dart';
 
 /// A card's identity in the home timeline: its period and start, so a day, its
 /// week, and its month are distinct even when they share a start date.
@@ -139,11 +146,19 @@ Set<ReflectionCardKey> newlyReflected(List<Reflection> previous, List<Reflection
 /// two-line excerpt. A silent period is a minimal marker instead. The panel
 /// starts at the content margin, flush with the records' rail; horizontal
 /// insets only, the list owns the vertical spacing around it.
-class ReflectionHomeCard extends StatelessWidget {
+class ReflectionHomeCard extends StatefulWidget {
   const ReflectionHomeCard({required this.reflection, required this.onTap, super.key});
 
   final Reflection reflection;
   final VoidCallback onTap;
+
+  @override
+  State<ReflectionHomeCard> createState() => _ReflectionHomeCardState();
+}
+
+class _ReflectionHomeCardState extends State<ReflectionHomeCard> {
+  bool _selected = false;
+  bool _revealed = false;
 
   /// The numbered-calendar glyph that marks a card's period at a glance:
   /// 1.calendar for a day, 7.calendar for a week, the full calendar for a month.
@@ -157,7 +172,33 @@ class ReflectionHomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final l10n = AppLocalizations.of(context)!;
+    final reflection = widget.reflection;
     final period = reflection.period;
+    final selected = PaneSelectionScope.isSelected(
+      context,
+      Uri(
+        path: Routes.reflections,
+        queryParameters: {'period': period.wire, 'week': reflection.periodKey},
+      ),
+    );
+    final inner = duoJournalOf(context);
+    if (!selected &&
+        PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split) {
+      _revealed = false;
+    }
+    if (selected && !_revealed) {
+      _revealed = true;
+      final scroll = Scrollable.maybeOf(context)?.position;
+      final line = journalContentTopOf(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_selected || scroll == null) return;
+        final box = context.findRenderObject();
+        if (box == null) return;
+        final offset = RenderAbstractViewport.of(box).getOffsetToReveal(box, 0).offset - line;
+        scroll.jumpTo(offset.clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
+      });
+    }
+    _selected = selected;
     if (reflection.isSilent) {
       // The marker reads as text, so it lands on the records' text column.
       return Padding(
@@ -166,48 +207,61 @@ class ReflectionHomeCard extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-      child: Touchable(
-        onTap: onTap,
-        child: DitherCard(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    // Laid out at the glyph's own width, so the gap is exactly sm.
-                    AppIcon(
-                      _periodIcon(period),
-                      size: AppType.headline.fontSize!,
-                      color: theme.textSecondary,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        l10n.reflectionOfPeriod(
-                          periodRangeLabel(period, reflection.periodStart, localeTag(context)),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.headline.copyWith(color: theme.text),
+      padding: EdgeInsets.symmetric(
+        horizontal: inner ? AppDuo.selectionInset + AppDuo.rowHorizontalInset : AppSpacing.xl,
+      ),
+      child: Semantics(
+        selected:
+            PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split
+            ? selected
+            : null,
+        child: Touchable(
+          onTap: () {
+            if (inner) Haptics.selection();
+            widget.onTap();
+          },
+          child: DitherCard(
+            background: selected ? theme.calendar.tileFill : null,
+            border: selected ? theme.calendar.cursorBorder : null,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      // Laid out at the glyph's own width, so the gap is exactly sm.
+                      AppIcon(
+                        _periodIcon(period),
+                        size: AppType.headline.fontSize!,
+                        color: theme.textSecondary,
                       ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          l10n.reflectionOfPeriod(
+                            periodRangeLabel(period, reflection.periodStart, localeTag(context)),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.headline.copyWith(color: theme.text),
+                        ),
+                      ),
+                    ],
+                  ),
+                  // A day card is its title alone; a week or a month carries a
+                  // short two-line excerpt beneath it.
+                  if (period != ReflectionPeriod.daily) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      reflection.text!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.body.copyWith(color: theme.textSecondary),
                     ),
                   ],
-                ),
-                // A day card is its title alone; a week or a month carries a
-                // short two-line excerpt beneath it.
-                if (period != ReflectionPeriod.daily) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    reflection.text!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppType.body.copyWith(color: theme.textSecondary),
-                  ),
                 ],
-              ],
+              ),
             ),
           ),
         ),

@@ -1,10 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:opentranscribe/view/widgets/duo_empty_state.dart';
+import 'package:opentranscribe/view/widgets/app_icon.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:opentranscribe/core/models/reflection_timeline.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/state/reflections_cubit.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
@@ -26,7 +30,12 @@ import 'package:opentranscribe/view/widgets/app_top_bar.dart';
 import 'package:opentranscribe/view/widgets/formatting.dart';
 import 'package:opentranscribe/view/widgets/ink_reveal.dart';
 import 'package:opentranscribe/view/widgets/rolling_text.dart';
+import 'package:opentranscribe/view/widgets/safe_sides.dart';
 import 'package:opentranscribe/view/widgets/selectable_prose.dart';
+import 'package:opentranscribe/view/widgets/reflow_anchor.dart';
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
+import 'package:opentranscribe/core/routes/routes.dart';
+import 'package:opentranscribe/core/models/reflection.dart';
 import 'package:reflections/reflections.dart';
 
 /// The reflections pager: each closed period is a full reading page - its
@@ -282,6 +291,24 @@ class _PeriodPagerViewState extends State<_PeriodPagerView> {
     super.dispose();
   }
 
+  void _syncSelection(ReflectionPeriod period, DateTime start) {
+    final tracker = PaneLayoutScope.maybeTrackerOf(context);
+    if (tracker == null || ModalRoute.of(context)?.isCurrent != true) return;
+    final selection = (
+      path: Routes.reflections,
+      period: period.wire,
+      week: Reflection.keyFor(start),
+    );
+    if (tracker.readingSelection.value == selection) return;
+    final route = tracker.selection;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || tracker.selection != route || ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      tracker.readingSelection.value = selection;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
@@ -327,6 +354,7 @@ class _PeriodPagerViewState extends State<_PeriodPagerView> {
     // Recomputed every build so a fresh timeline (a 1-page history) lands
     // right without waiting for a scroll tick; notifications only setState
     // when this flips.
+    _syncSelection(state.viewedPeriod, viewed.periodStart);
     final shown = _visibleFor(timeline.length);
     _scrubberShown = shown;
     // ONE smart back, resolved by the VIEWED page: with a stored ancestor
@@ -348,9 +376,11 @@ class _PeriodPagerViewState extends State<_PeriodPagerView> {
           reflectedStartsByPeriod: state.reflectedStartsByPeriod,
         );
 
+    final paneBack =
+        PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split;
     return AppScaffold(
       background: theme.screens.settings,
-      onBack: climb != null
+      onBack: climb != null && !paneBack
           ? () => _drill(
               climb.period,
               climb.start,
@@ -541,7 +571,7 @@ class _PeriodPagerViewState extends State<_PeriodPagerView> {
               left: 0,
               right: 0,
               bottom: _capsuleSeat(context),
-              child: Center(
+              child: ReflectionScrubberSeat(
                 child: IgnorePointer(
                   ignoring: !shown,
                   // Mirrored along one path: a soft rise in, a quicker sink
@@ -669,86 +699,90 @@ class _PeriodPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
-    return SelectableProse(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          // Past the bar and its fade tail: the material is opaque through the
-          // row and only melts across the tail, so the title clears the wash.
-          AppTopBar.heightOf(context) + theme.topBar.fadeTail,
-          AppSpacing.xl,
-          // Past the floating capsule too, so a short page's last lines never
-          // rest under it.
-          _capsuleSeat(context) + theme.scrubber.height + AppSpacing.xxl,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ONE selection region spans the page so a tap anywhere clears a
-            // standing selection, but only the reflection's prose is content:
-            // the chrome - title, calendar pieces, notices, meta - opts out.
-            SelectionContainer.disabled(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ReflectionsDisabledSlot(disabled: disabled, onEnable: onEnable),
-                  AppNotice(message: notice, onDismiss: onNoticeDismiss),
-                  _PageTitle(
-                    label: periodRangeLabel(period, page.periodStart, localeTag(context)),
-                    rollFrom: rollFrom,
-                    direction: rollDirection,
-                  ),
-                  // The gap rides inside the seat, so a closing seat closes
-                  // it too.
-                  if (departedStrip != null)
-                    _SeatClose(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.lg),
-                        child: departedStrip,
-                      ),
-                    ),
-                  if (strip != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.lg),
-                      child: strip,
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            _PageBody(
-              page: page,
-              period: period,
-              entering: rollFrom != null,
-              metaRollFrom: metaRollFrom,
-              rollDirection: rollDirection,
-              regenerating: regenerating,
-              held: held,
-              revealed: revealed,
-              length: length,
-              onWriteStarted: onWriteStarted,
-            ),
-            if (departedContents != null || contents != null)
+    return SafeSides.scroll(
+      builder: (context, sides) => SelectableProse(
+        child: SingleChildScrollView(
+          padding:
+              EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                // Past the bar and its fade tail: the material is opaque through the
+                // row and only melts across the tail, so the title clears the wash.
+                AppTopBar.heightOf(context) + theme.topBar.fadeTail,
+                AppSpacing.xl,
+                // Past the floating capsule too, so a short page's last lines never
+                // rest under it.
+                _capsuleSeat(context) + theme.scrubber.height + AppSpacing.xxl,
+              ) +
+              sides,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ONE selection region spans the page so a tap anywhere clears a
+              // standing selection, but only the reflection's prose is content:
+              // the chrome - title, calendar pieces, notices, meta - opts out.
               SelectionContainer.disabled(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (departedContents != null)
+                    ReflectionsDisabledSlot(disabled: disabled, onEnable: onEnable),
+                    AppNotice(message: notice, onDismiss: onNoticeDismiss),
+                    _PageTitle(
+                      label: periodRangeLabel(period, page.periodStart, localeTag(context)),
+                      rollFrom: rollFrom,
+                      direction: rollDirection,
+                    ),
+                    // The gap rides inside the seat, so a closing seat closes
+                    // it too.
+                    if (departedStrip != null)
                       _SeatClose(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.xxl),
-                          child: departedContents,
+                          padding: const EdgeInsets.only(top: AppSpacing.lg),
+                          child: departedStrip,
                         ),
                       ),
-                    if (contents != null)
+                    if (strip != null)
                       Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.xxl),
-                        child: contents,
+                        padding: const EdgeInsets.only(top: AppSpacing.lg),
+                        child: strip,
                       ),
                   ],
                 ),
               ),
-          ],
+              const SizedBox(height: AppSpacing.xl),
+              _PageBody(
+                page: page,
+                period: period,
+                entering: rollFrom != null,
+                metaRollFrom: metaRollFrom,
+                rollDirection: rollDirection,
+                regenerating: regenerating,
+                held: held,
+                revealed: revealed,
+                length: length,
+                onWriteStarted: onWriteStarted,
+              ),
+              if (departedContents != null || contents != null)
+                SelectionContainer.disabled(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (departedContents != null)
+                        _SeatClose(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.xxl),
+                            child: departedContents,
+                          ),
+                        ),
+                      if (contents != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xxl),
+                          child: contents,
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1067,7 +1101,9 @@ class _PageBody extends StatelessWidget {
               length: length,
             ),
             onWriteStarted: onWriteStarted,
-            child: Text(reflection?.text ?? '', style: AppType.body.copyWith(color: theme.text)),
+            child: ReflowAnchor(
+              child: Text(reflection?.text ?? '', style: AppType.body.copyWith(color: theme.text)),
+            ),
           ),
           // The reading meta rides under the settled words; while a
           // regenerate is in flight it would date the dissolving text, so
@@ -1115,16 +1151,23 @@ class _Editorial extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (duoInnerOf(context)) {
+      return DuoEmptyState(title: copy.$1, body: copy.$2, icon: AppIcons.sparkles);
+    }
     // The pager's own seat for its title, so the title holds still when the
     // first reflection replaces this page.
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.xl,
-        AppTopBar.heightOf(context) + context.theme.topBar.fadeTail,
-        AppSpacing.xl,
-        MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
+    return SafeSides.scroll(
+      builder: (context, sides) => ListView(
+        padding:
+            EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppTopBar.heightOf(context) + context.theme.topBar.fadeTail,
+              AppSpacing.xl,
+              MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
+            ) +
+            sides,
+        children: [ReflectionEditorialBody(copy: copy)],
       ),
-      children: [ReflectionEditorialBody(copy: copy)],
     );
   }
 }

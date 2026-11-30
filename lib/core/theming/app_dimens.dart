@@ -105,3 +105,61 @@ abstract final class AppAlpha {
   /// that ink without shouting it.
   static const wash = 0.14;
 }
+
+/// The two-display geometry. [closedContentWidth] and [foldBand] are
+/// fallbacks for what the live regions and insets do not report, measured on
+/// the iPhone Duo simulator; the rest are chosen.
+abstract final class AppDuo {
+  static const navigationWidth = 280.0;
+  static const selectionInset = AppSpacing.sm;
+  static const selectionVerticalInset = 2.0;
+  static const rowHorizontalInset = 16.0;
+  static const rowVerticalInset = 12.0;
+  static const separatorWidth = 0.5;
+
+  /// How far a pane's content stands in from its edges, journal and detail.
+  static const paneInset = AppSpacing.xxl;
+  static const sectionTop = 18.0;
+  static const sectionBottom = 6.0;
+  static const detailMeasure = 640.0;
+  static const dayDotClearance = 8.0;
+  static const barItem = 44.0;
+  static const barGlyph = 20.0;
+  static const dayHeight = 56.0;
+  static const dayRadius = 14.0;
+  static const dayGap = 6.0;
+  static const dayWidth = 44.0;
+
+  /// The maximum width of a bottom sheet on the inner display.
+  static const paneSheetWidth = 440.0;
+
+  /// How deep a pane's content fades where a glide clips it.
+  static const glideFade = AppSpacing.xl;
+
+  static const onboardingTitleFraction = 0.22;
+
+  /// The cover's content width (466 wide, less its 84 side column): what the
+  /// journal pane keeps when the device opens.
+  static const closedContentWidth = 382.0;
+
+  /// The band a remembered cover width must fall in. A reading outside it is
+  /// not this device's closed window, so it is pulled back inside.
+  static const closedContentWidthMin = 320.0;
+  static const closedContentWidthMax = 440.0;
+
+  /// The fold's band when a tall window reports no division: the measured
+  /// division is 40 across, wide and tall alike.
+  static const foldBand = 40.0;
+
+  /// How far the recorder's instrument stands off an active fold: the gap
+  /// the app keeps between neighbouring blocks, as the fold is one more.
+  static const recorderFoldOffset = AppSpacing.md;
+}
+
+abstract final class AppRecorderLayout {
+  static const contentWidth = 360.0;
+  static const verticalInset = AppSpacing.sm;
+  static const columnInset = AppSpacing.xxxl + AppSpacing.sm;
+  static const upperSpace = 45.0;
+  static const lowerSpace = 42.0;
+}
