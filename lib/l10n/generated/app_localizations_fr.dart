@@ -97,19 +97,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeNavigation => 'Accueil';
 
   @override
-  String get homeDetailSelectTitle => 'Votre journal';
-
-  @override
-  String get homeDetailSelectBody =>
-      'Choisissez une entrée ou une réflexion à gauche pour l’ouvrir ici.';
-
-  @override
-  String get homeDetailEmptyTitle => 'Votre journal commence ici';
-
-  @override
-  String get homeDetailEmptyBody => 'Touchez la forme d’onde pour enregistrer une entrée.';
-
-  @override
   String get homeSetupRecord =>
       'Tirez vers le bas, ou touchez la forme d\'onde, pour enregistrer votre première entrée.';
 

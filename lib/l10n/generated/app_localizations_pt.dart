@@ -96,19 +96,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get homeNavigation => 'Início';
 
   @override
-  String get homeDetailSelectTitle => 'Seu diário';
-
-  @override
-  String get homeDetailSelectBody =>
-      'Escolha uma entrada ou reflexão à esquerda para abri-la aqui.';
-
-  @override
-  String get homeDetailEmptyTitle => 'Seu diário começa aqui';
-
-  @override
-  String get homeDetailEmptyBody => 'Toque na forma de onda para gravar uma entrada.';
-
-  @override
   String get homeSetupRecord =>
       'Puxe para baixo, ou toque na forma de onda, para gravar a sua primeira entrada.';
 

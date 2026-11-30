@@ -91,18 +91,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeNavigation => '首页';
 
   @override
-  String get homeDetailSelectTitle => '你的日记';
-
-  @override
-  String get homeDetailSelectBody => '选择左侧的记录或回顾，即可在此查看。';
-
-  @override
-  String get homeDetailEmptyTitle => '从这里开始写日记';
-
-  @override
-  String get homeDetailEmptyBody => '轻点波形，录制一篇日记。';
-
-  @override
   String get homeSetupRecord => '下拉或点按波形，录下你的第一条记录。';
 
   @override

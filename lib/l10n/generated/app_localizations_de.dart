@@ -96,19 +96,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get homeNavigation => 'Startseite';
 
   @override
-  String get homeDetailSelectTitle => 'Dein Tagebuch';
-
-  @override
-  String get homeDetailSelectBody =>
-      'Wähle links einen Eintrag oder Rückblick aus, um ihn hier zu öffnen.';
-
-  @override
-  String get homeDetailEmptyTitle => 'Hier beginnt dein Tagebuch';
-
-  @override
-  String get homeDetailEmptyBody => 'Tippe auf die Wellenform, um einen Eintrag aufzunehmen.';
-
-  @override
   String get homeSetupRecord =>
       'Ziehen Sie nach unten oder tippen Sie auf die Wellenform, um Ihren ersten Eintrag aufzunehmen.';
 

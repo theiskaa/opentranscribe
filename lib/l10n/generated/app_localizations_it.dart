@@ -97,19 +97,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeNavigation => 'Home';
 
   @override
-  String get homeDetailSelectTitle => 'Il tuo diario';
-
-  @override
-  String get homeDetailSelectBody =>
-      'Scegli una voce o una riflessione a sinistra per aprirla qui.';
-
-  @override
-  String get homeDetailEmptyTitle => 'Il tuo diario inizia qui';
-
-  @override
-  String get homeDetailEmptyBody => 'Tocca la forma d’onda per registrare una voce.';
-
-  @override
   String get homeSetupRecord => 'Tira giù, o tocca la forma d\'onda, per registrare la prima voce.';
 
   @override

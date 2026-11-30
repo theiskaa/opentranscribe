@@ -95,18 +95,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNavigation => 'Home';
 
   @override
-  String get homeDetailSelectTitle => 'Your journal';
-
-  @override
-  String get homeDetailSelectBody => 'Choose an entry or reflection on the left to open it here.';
-
-  @override
-  String get homeDetailEmptyTitle => 'Your journal starts here';
-
-  @override
-  String get homeDetailEmptyBody => 'Tap the waveform to record an entry.';
-
-  @override
   String get homeSetupRecord => 'Pull down, or tap the waveform, to record your first entry.';
 
   @override

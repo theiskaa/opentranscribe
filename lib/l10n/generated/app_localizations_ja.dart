@@ -92,18 +92,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get homeNavigation => 'ホーム';
 
   @override
-  String get homeDetailSelectTitle => 'あなたの日記';
-
-  @override
-  String get homeDetailSelectBody => '左側の記録や振り返りを選ぶと、ここに表示されます。';
-
-  @override
-  String get homeDetailEmptyTitle => 'ここから始まる日記';
-
-  @override
-  String get homeDetailEmptyBody => '波形をタップして、日記を録音しましょう。';
-
-  @override
   String get homeSetupRecord => '下に引くか波形をタップして、最初の録音を始めましょう。';
 
   @override

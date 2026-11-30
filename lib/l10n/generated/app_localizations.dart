@@ -264,30 +264,6 @@ abstract class AppLocalizations {
   /// **'Home'**
   String get homeNavigation;
 
-  /// Title in the detail pane when Home is selected and journal entries exist.
-  ///
-  /// In en, this message translates to:
-  /// **'Your journal'**
-  String get homeDetailSelectTitle;
-
-  /// Guidance in the detail pane when Home has no selection.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose an entry or reflection on the left to open it here.'**
-  String get homeDetailSelectBody;
-
-  /// Resting headline in the Duo split detail when no entry is available
-  ///
-  /// In en, this message translates to:
-  /// **'Your journal starts here'**
-  String get homeDetailEmptyTitle;
-
-  /// Guidance toward the waveform record button in the Duo status column
-  ///
-  /// In en, this message translates to:
-  /// **'Tap the waveform to record an entry.'**
-  String get homeDetailEmptyBody;
-
   /// The empty journal's last line when recording will work as set
   ///
   /// In en, this message translates to:
@@ -2862,7 +2838,7 @@ abstract class AppLocalizations {
   /// **'Appearance mode'**
   String get appearanceModeButton;
 
-  /// Close action in the Duo inner-display sheet toolbar
+  /// Accessibility label for the scrim that dismisses a bottom sheet
   ///
   /// In en, this message translates to:
   /// **'Close'**
