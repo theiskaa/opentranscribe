@@ -164,7 +164,7 @@ private struct DisplayReading: Equatable {
 }
 
 private final class DisplayProbeView: UIView {
-  static let detached: [String: Any] = ["supported": false]
+  private static let pendingPayload: [String: Any] = ["supported": false, "pending": true]
   private static let recheckDelay: TimeInterval = 0.5
   private static let rechecksPerEpisode = 3
 
@@ -218,12 +218,11 @@ private final class DisplayProbeView: UIView {
   // The tracked read: UIKit runs this pass again when a region it read changes.
   override func updateConstraints() {
     super.updateConstraints()
-    pending = read()
-    queueFlush()
+    offer(read())
   }
 
-  // Read here too so layout tracks the regions, but only to ask for a
-  // constraints pass; a reading that has not changed asks for nothing.
+  // Read here too so layout tracks the regions; a reading that has not
+  // changed asks for no constraints pass.
   override func layoutSubviews() {
     super.layoutSubviews()
     let reading = read()
@@ -231,6 +230,7 @@ private final class DisplayProbeView: UIView {
       lastLayoutReading = reading
       setNeedsUpdateConstraints()
     }
+    offer(reading)
   }
 
   override func safeAreaInsetsDidChange() {
@@ -243,13 +243,28 @@ private final class DisplayProbeView: UIView {
     setNeedsUpdateConstraints()
   }
 
-  // The settled reading, or a plain unsupported one until a pass settles.
+  // The settled reading. Until a pass settles one, an OS that reports
+  // regions answers pending, so a launch can tell it from an unsupported one.
   func current() -> [String: Any] {
-    settled?.payload ?? plainReading().payload
+    if let settled { return settled.payload }
+    if #available(iOS 27.1, *) { return Self.pendingPayload }
+    return plainReading().payload
   }
 
-  // A burst of passes lands on the next runloop turn as its last reading, so
-  // Dart never sees the states a display switch passes through.
+  static var detached: [String: Any] {
+    if #available(iOS 27.1, *) { return pendingPayload }
+    return ["supported": false]
+  }
+
+  // A whole, unsuspicious reading goes out in the pass that read it, so it
+  // reaches Dart with the metrics Flutter sends from the same layout. Any
+  // other waits for the burst to end on the next runloop turn.
+  private func offer(_ reading: DisplayReading) {
+    pending = reading
+    if isWhole(reading) && !reading.isSuspect { return weigh(reading) }
+    queueFlush()
+  }
+
   private func queueFlush() {
     guard !flushQueued else { return }
     flushQueued = true
