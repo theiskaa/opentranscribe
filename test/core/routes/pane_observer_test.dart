@@ -92,6 +92,41 @@ void main() {
     observer.dispose();
   });
 
+  test('the chrome stays seated through an animation step below the same route', () {
+    final anchor = Object();
+    expect(
+      chromeNeedsSeat(inserted: true, rearranged: false, below: anchor, previous: anchor),
+      isFalse,
+    );
+    expect(
+      chromeNeedsSeat(inserted: true, rearranged: false, below: null, previous: null),
+      isFalse,
+    );
+  });
+
+  test(
+    'the chrome is reseated when first attached, moved by the navigator, or given a new anchor',
+    () {
+      final anchor = Object();
+      expect(
+        chromeNeedsSeat(inserted: false, rearranged: false, below: null, previous: null),
+        isTrue,
+      );
+      expect(
+        chromeNeedsSeat(inserted: true, rearranged: true, below: anchor, previous: anchor),
+        isTrue,
+      );
+      expect(
+        chromeNeedsSeat(inserted: true, rearranged: false, below: anchor, previous: null),
+        isTrue,
+      );
+      expect(
+        chromeNeedsSeat(inserted: true, rearranged: false, below: null, previous: anchor),
+        isTrue,
+      );
+    },
+  );
+
   test('recorder and onboarding cover persistent chrome', () {
     for (final cover in ['recorder', 'onboarding']) {
       expect(

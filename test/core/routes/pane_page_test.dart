@@ -7,50 +7,21 @@ import 'package:opentranscribe/core/theming/app_motion.dart';
 import '../../support/display_fixtures.dart';
 
 void main() {
-  test('selecting the provisional entry adds no fade while phone navigation keeps its slide', () {
+  test('phone navigation slides while split detail navigation crossfades', () {
     const motion = AppMotion();
-    for (final provisional in [false, true]) {
-      expect(
-        panePageDuration(mode: PaneMode.single, fromProvisional: provisional, motion: motion),
-        motion.routeSlide,
-      );
-      expect(
-        panePageDuration(mode: PaneMode.split, fromProvisional: provisional, motion: motion),
-        provisional ? Duration.zero : motion.crossfade,
-      );
-    }
+    expect(panePageDuration(mode: PaneMode.single, motion: motion), motion.routeSlide);
+    expect(panePageDuration(mode: PaneMode.split, motion: motion), motion.crossfade);
   });
 
-  test('inner detail navigation fades briefly and preserves a promoted entry without motion', () {
+  test('inner detail navigation fades briefly while a phone keeps its slide', () {
     const motion = AppMotion();
     for (final reduce in [false, true]) {
       expect(
-        panePageDuration(
-          mode: PaneMode.split,
-          fromProvisional: false,
-          motion: motion,
-          inner: true,
-          reduce: reduce,
-        ),
+        panePageDuration(mode: PaneMode.split, motion: motion, inner: true, reduce: reduce),
         reduce ? motion.duoDetailReduced : motion.duoDetailFade,
       );
       expect(
-        panePageDuration(
-          mode: PaneMode.split,
-          fromProvisional: true,
-          motion: motion,
-          inner: true,
-          reduce: reduce,
-        ),
-        Duration.zero,
-      );
-      expect(
-        panePageDuration(
-          mode: PaneMode.single,
-          fromProvisional: false,
-          motion: motion,
-          reduce: reduce,
-        ),
+        panePageDuration(mode: PaneMode.single, motion: motion, reduce: reduce),
         motion.routeSlide,
       );
     }

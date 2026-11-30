@@ -292,7 +292,7 @@ class _PeriodPagerViewState extends State<_PeriodPagerView> {
   }
 
   void _syncSelection(ReflectionPeriod period, DateTime start) {
-    final tracker = PaneLayoutScope.maybeOf(context);
+    final tracker = PaneLayoutScope.maybeTrackerOf(context);
     if (tracker == null || ModalRoute.of(context)?.isCurrent != true) return;
     final selection = (
       path: Routes.reflections,
@@ -376,7 +376,8 @@ class _PeriodPagerViewState extends State<_PeriodPagerView> {
           reflectedStartsByPeriod: state.reflectedStartsByPeriod,
         );
 
-    final paneBack = PaneLayoutScope.maybeOf(context)?.layout.mode == PaneMode.split;
+    final paneBack =
+        PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split;
     return AppScaffold(
       background: theme.screens.settings,
       onBack: climb != null && !paneBack

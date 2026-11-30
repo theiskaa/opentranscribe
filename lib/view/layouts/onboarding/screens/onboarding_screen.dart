@@ -179,9 +179,11 @@ class _OnboardingViewState extends State<_OnboardingView> {
       color: theme.background,
       child: SafeArea(
         child: OnboardingColumns(
-          layout: PaneLayoutScope.maybeOf(context)?.layout,
+          layout: PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout)?.layout,
           child: CustomMultiChildLayout(
-            delegate: OnboardingFrameLayout(layout: PaneLayoutScope.maybeOf(context)?.layout),
+            delegate: OnboardingFrameLayout(
+              layout: PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout)?.layout,
+            ),
             children: [
               LayoutId(
                 id: 'pages',

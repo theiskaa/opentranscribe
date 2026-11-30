@@ -16,10 +16,10 @@ enum PageBarPlacement { horizontal, vertical }
 
 enum PagePaneRole { sidebar, detail, single }
 
-PagePaneRole pagePaneRole({required PaneMode mode, required PaneTouch? touch}) =>
+PagePaneRole pagePaneRole({required PaneMode mode, required PaneRole? pane}) =>
     mode != PaneMode.split
     ? PagePaneRole.single
-    : touch == PaneTouch.journal
+    : pane == PaneRole.leading
     ? PagePaneRole.sidebar
     : PagePaneRole.detail;
 
@@ -49,9 +49,9 @@ class PageBarScope extends StatefulWidget {
   static PageBarPlacement placementOf(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_PageBars>();
     if (scope == null) return PageBarPlacement.horizontal;
-    final panes = PaneLayoutScope.of(context);
+    final panes = PaneLayoutScope.trackerOf(context, PaneAspect.mode);
     final pane = PaneScope.maybeOf(context);
-    final role = pagePaneRole(mode: panes.layout.mode, touch: pane?.touch);
+    final role = pagePaneRole(mode: panes.layout.mode, pane: pane?.role);
     return scope.placements[role]!;
   }
 
@@ -66,7 +66,7 @@ class _PageBarScopeState extends State<PageBarScope> {
 
   @override
   Widget build(BuildContext context) {
-    final panes = PaneLayoutScope.of(context);
+    final panes = PaneLayoutScope.trackerOf(context, PaneAspect.layout);
     for (final role in PagePaneRole.values) {
       _placements[role] = pageBarPlacement(
         layout: panes.layout,
@@ -119,10 +119,10 @@ class _PageBarControlsState extends State<PageBarControls> {
   @override
   Widget build(BuildContext context) {
     final active = ModalRoute.isCurrentOf(context) ?? false;
-    final panes = PaneLayoutScope.of(context);
+    final panes = PaneLayoutScope.trackerOf(context, PaneAspect.layout);
     final pane = PaneScope.maybeOf(context);
-    final role = pagePaneRole(mode: panes.layout.mode, touch: pane?.touch);
-    final visible = !(pane?.detailRoot == true && pane?.touch == null);
+    final role = pagePaneRole(mode: panes.layout.mode, pane: pane?.role);
+    final visible = !(pane?.detailRoot == true && pane?.role == null);
     return OverlayPortal(
       controller: _controller,
       overlayChildBuilder: (context) => _ColumnPageBar(
@@ -151,7 +151,7 @@ class _ColumnPageBarState extends State<_ColumnPageBar> {
   @override
   Widget build(BuildContext context) {
     final controls = widget.controls;
-    final panes = PaneLayoutScope.of(context);
+    final panes = PaneLayoutScope.trackerOf(context);
     final column = panes.layout.sideColumn;
     if (column == null || controls.isEmpty) return const SizedBox.shrink();
     final slots = columnBarSlots(column, controls.length);

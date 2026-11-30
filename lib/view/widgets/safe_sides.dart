@@ -27,12 +27,21 @@ MediaQueryData safeSidesData(MediaQueryData media) => media.copyWith(
   viewPadding: media.viewPadding.copyWith(left: 0, right: 0),
 );
 
+/// Whether a [SafeSides.scroll] must build its scroll view again: its owner
+/// rebuilt ([updated]) or the side insets moved. Any other change to the media
+/// only reaches the scroll view's own dependents.
+bool safeSidesRebuilds({
+  required bool updated,
+  required EdgeInsets? previous,
+  required EdgeInsets sides,
+}) => updated || previous != sides;
+
 /// The one rule for the side insets: what lies below sees [safeSidesData], so
 /// nothing there applies an inset twice or measures past the band.
 ///
 /// A scroll view takes [SafeSides.scroll] and keeps the window as its viewport,
 /// so a drag under a side column still scrolls; the insets go in its padding.
-class SafeSides extends StatelessWidget {
+class SafeSides extends StatefulWidget {
   /// Pads [child] into the band: for content that does not scroll.
   const SafeSides({required Widget this.child, super.key}) : builder = null;
 
@@ -47,19 +56,36 @@ class SafeSides extends StatelessWidget {
   final Widget Function(BuildContext context, EdgeInsets sides)? builder;
 
   @override
+  State<SafeSides> createState() => _SafeSidesState();
+}
+
+class _SafeSidesState extends State<SafeSides> {
+  Widget? _scroll;
+  EdgeInsets? _sides;
+  bool _updated = true;
+
+  @override
+  void didUpdateWidget(SafeSides oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _updated = true;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final sides = horizontalInsets(media.padding);
-    final scroll = builder;
-    if (scroll != null) {
-      return MediaQuery(
-        data: safeSidesData(media),
-        child: Builder(builder: (context) => scroll(context, sides)),
-      );
+    final builder = widget.builder;
+    if (builder != null) {
+      if (safeSidesRebuilds(updated: _updated, previous: _sides, sides: sides)) {
+        _scroll = Builder(builder: (context) => builder(context, sides));
+      }
+      _updated = false;
+      _sides = sides;
+      return MediaQuery(data: safeSidesData(media), child: _scroll!);
     }
     return Padding(
       padding: sides,
-      child: MediaQuery(data: safeSidesData(media), child: child!),
+      child: MediaQuery(data: safeSidesData(media), child: widget.child!),
     );
   }
 }

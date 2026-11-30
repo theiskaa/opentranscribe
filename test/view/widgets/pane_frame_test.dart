@@ -10,6 +10,7 @@ import 'package:opentranscribe/core/routes/app_router.dart';
 import 'package:opentranscribe/core/routes/pane_stack.dart';
 import 'package:opentranscribe/core/routes/routes.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
+import 'package:opentranscribe/core/utils/duo_layout.dart';
 import 'package:opentranscribe/core/utils/pane_geometry.dart';
 import 'package:opentranscribe/view/widgets/app_top_bar.dart';
 import 'package:opentranscribe/view/widgets/pane_frame.dart';
@@ -19,33 +20,6 @@ import '../../support/fake_display_channels.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  test('the provisional entry and its explicit selection share one detail identity', () {
-    final tracker = PaneTouchTracker();
-    final provisional = tracker.entryDetailKey('a');
-    expect(tracker.entryDetailKey('a'), same(provisional));
-    expect(tracker.takeProvisionalKey('b'), isNull);
-    expect(tracker.takeProvisionalKey('a'), same(provisional));
-    expect(tracker.takeProvisionalKey('a'), isNull);
-    expect(tracker.entryDetailKey('a'), isNot(same(provisional)));
-    tracker.dispose();
-  });
-
-  test('Home never invents a journal selection in any layout', () {
-    for (final mode in PaneMode.values) {
-      expect(journalPaneSelection(mode: mode, selection: null), isNull);
-    }
-  });
-
-  test('an explicit journal highlight appears only in the split layout', () {
-    final selection = paneSelection(Uri.parse('/entry/a'));
-    for (final mode in PaneMode.values) {
-      expect(
-        journalPaneSelection(mode: mode, selection: selection),
-        mode == PaneMode.split ? selection : null,
-      );
-    }
-  });
 
   test('record roots and nested pages retain Back while sidebar destinations omit it', () {
     final router = AppRouter(onboardingDone: () => true).config;
@@ -59,7 +33,7 @@ void main() {
         closedContentWidth: AppDuo.closedContentWidth,
       ),
     );
-    final tracker = PaneTouchTracker();
+    final tracker = PaneTracker();
     final home = router.configuration.findMatch(Uri.parse(Routes.home));
     final entry = router.configuration.findMatch(Uri.parse('/entry/a'));
     for (final path in [
@@ -93,12 +67,6 @@ void main() {
           matches: matches,
           selectionOnTop: true,
         );
-        final selection = base == entry
-            ? entry.matches.last.pageKey
-            : base == null && path == '/entry/a'
-            ? page.matches.last.pageKey
-            : null;
-        expect(tracker.journalSelectionKey, selection, reason: '$path over ${base?.uri}');
         final topKey = matches.matches.last.pageKey;
         for (final mode in [null, PaneMode.single, PaneMode.split]) {
           expect(
@@ -123,7 +91,7 @@ void main() {
     router.dispose();
   });
 
-  test('split sheets use the source pane with normal margins and the full pane height', () {
+  test('a split popup lays out over the full height of its pane above the window bottom inset', () {
     for (final wire in [DisplayWire.flatWide, DisplayWire.bookWide]) {
       final signal = DisplayWire.decode(wire);
       final layout = paneLayoutFor(
@@ -135,97 +103,20 @@ void main() {
           closedContentWidth: AppDuo.closedContentWidth,
         ),
       );
-      for (final source in PaneTouch.values) {
-        final pane = source == PaneTouch.journal ? layout.leading : layout.detail;
-        final rect = sheetPaneRect(layout: layout, source: source)!;
-        expect(rect.left, pane.rect.left + pane.padding.left + AppSpacing.md);
-        expect(rect.right, pane.rect.right - pane.padding.right - AppSpacing.md);
-        expect(rect.top, pane.rect.top);
-        expect(rect.bottom, pane.rect.bottom);
-        expect(rect.overlaps(layout.fold?.rect ?? layout.divider!), isFalse);
-        expect(rect.overlaps(layout.sideColumn!.rect), isFalse);
+      for (final source in PaneRole.values) {
+        final rect = modalRegions(layout: layout, source: source, window: signal.size).bounds;
         final media = paneMediaData(
           MediaQueryData(size: signal.size, padding: signal.padding),
           Pane(rect: rect, padding: paneInsets(signal.padding, rect, signal.size)),
         );
-        expect(media.size.height, pane.rect.height);
+        expect(media.size.height, source.paneIn(layout).rect.height);
         expect(media.padding.bottom, signal.padding.bottom);
       }
     }
   });
 
-  test('a wide detail sheet is not narrowed to the closed display width', () {
-    final signal = DisplayWire.decode(DisplayWire.flatWide);
-    final layout = paneLayoutFor(
-      PaneInputs(
-        size: signal.size,
-        padding: signal.padding,
-        signal: signal,
-        bodySize: 17,
-        closedContentWidth: AppDuo.closedContentWidth,
-      ),
-    );
-    expect(
-      sheetPaneRect(layout: layout, source: PaneTouch.detail)!.width,
-      greaterThan(AppDuo.closedContentWidth),
-    );
-    expect(sheetPaneRect(layout: layout, source: null), isNull);
-  });
-
-  test('nested overlays keep the journal sheet source instead of the detail fallback', () {
-    for (final wire in [DisplayWire.flatWide, DisplayWire.bookWide]) {
-      final signal = DisplayWire.decode(wire);
-      final layout = paneLayoutFor(
-        PaneInputs(
-          size: signal.size,
-          padding: signal.padding,
-          signal: signal,
-          bodySize: 17,
-          closedContentWidth: AppDuo.closedContentWidth,
-        ),
-      );
-      final sheet = sheetPaneRect(layout: layout, source: PaneTouch.journal)!;
-      final scope = PaneScope(
-        pane: Pane(rect: sheet, padding: paneInsets(signal.padding, sheet, signal.size)),
-        detailRoot: false,
-        touch: PaneTouch.journal,
-        child: const SizedBox(),
-      );
-      expect(sheetPaneRect(layout: layout, source: scope.touch), sheet);
-      expect(modalPaneRect(layout: layout, source: scope.touch, window: signal.size), sheet);
-      expect(modalPaneRect(layout: layout, source: null, window: signal.size), layout.modal);
-      expect(sheet.overlaps(layout.detail.rect), isFalse);
-    }
-  });
-
-  test('phone cover tall and unresolved sheets retain the existing modal geometry', () {
-    for (final wire in [
-      DisplayWire.iphone,
-      DisplayWire.cover,
-      DisplayWire.flatTall,
-      DisplayWire.laptop,
-      DisplayWire.unsupported,
-    ]) {
-      final signal = DisplayWire.decode(wire);
-      final layout = paneLayoutFor(
-        PaneInputs(
-          size: signal.size,
-          padding: signal.padding,
-          signal: signal,
-          bodySize: 17,
-          closedContentWidth: AppDuo.closedContentWidth,
-        ),
-      );
-      for (final source in [null, ...PaneTouch.values]) {
-        expect(sheetPaneRect(layout: layout, source: source), isNull);
-        expect(modalPaneRect(layout: layout, source: source, window: signal.size), layout.modal);
-      }
-    }
-    expect(sheetPaneRect(layout: null, source: PaneTouch.journal), isNull);
-  });
-
   test('settling notifies the tracker and scope even when geometry stays unchanged', () {
-    final tracker = PaneTouchTracker();
+    final tracker = PaneTracker();
     final layout = paneLayoutFor(
       const PaneInputs(
         size: iphoneSize,
@@ -261,7 +152,7 @@ void main() {
   });
 
   test('unchanged route and geometry values do not notify tracker listeners', () {
-    final tracker = PaneTouchTracker();
+    final tracker = PaneTracker();
     final layout = paneLayoutFor(
       const PaneInputs(
         size: iphoneSize,
@@ -289,7 +180,7 @@ void main() {
   });
 
   test('equal geometry snapshots do not notify after a route selection changes', () {
-    final tracker = PaneTouchTracker()
+    final tracker = PaneTracker()
       ..layout = paneLayoutFor(
         const PaneInputs(
           size: iphoneSize,
@@ -308,7 +199,7 @@ void main() {
   });
 
   test('geometry snapshots notify when a safe inset changes', () {
-    final tracker = PaneTouchTracker()
+    final tracker = PaneTracker()
       ..layout = paneLayoutFor(
         const PaneInputs(
           size: iphoneSize,
@@ -323,6 +214,118 @@ void main() {
     tracker.media = iphoneMedia.copyWith(padding: EdgeInsets.zero);
     final after = PaneLayoutScope(tracker: tracker, child: const SizedBox());
     expect(after.updateShouldNotify(before), isTrue);
+    tracker.dispose();
+  });
+
+  test('a keyboard inset alone notifies neither the scope nor the tracker', () {
+    final tracker = PaneTracker();
+    final layout = paneLayoutFor(
+      const PaneInputs(
+        size: iphoneSize,
+        padding: iphonePadding,
+        signal: DisplaySignal.unsupported,
+        bodySize: 17,
+        closedContentWidth: 382,
+      ),
+    );
+    var notifications = 0;
+    tracker.addListener(() => notifications++);
+    PaneLayoutScope? before;
+    for (final keyboard in [0.0, 120.0, 336.0]) {
+      tracker.update(
+        layout: layout,
+        media: iphoneMedia.copyWith(viewInsets: EdgeInsets.only(bottom: keyboard)),
+        settled: true,
+        supported: false,
+        cover: false,
+        matches: RouteMatchList.empty,
+        selectionOnTop: false,
+      );
+      final scope = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+      if (before != null) expect(scope.updateShouldNotify(before), isFalse);
+      before = scope;
+    }
+    expect(notifications, 1);
+    expect(tracker.media.viewInsets.bottom, 336);
+    tracker.dispose();
+  });
+
+  test('a safe inset change reaches media dependents but not mode or Duo flag dependents', () {
+    final tracker = PaneTracker()
+      ..layout = paneLayoutFor(
+        const PaneInputs(
+          size: iphoneSize,
+          padding: iphonePadding,
+          signal: DisplaySignal.unsupported,
+          bodySize: 17,
+          closedContentWidth: 382,
+        ),
+      )
+      ..media = iphoneMedia;
+    final before = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+    tracker.media = iphoneMedia.copyWith(padding: EdgeInsets.zero);
+    final after = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.media}), isTrue);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.layout}), isFalse);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.mode}), isFalse);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.duoPolish}), isFalse);
+    tracker.dispose();
+  });
+
+  test('settling reaches layout dependents while a phone stays off the Duo flag', () {
+    final tracker = PaneTracker()
+      ..layout = paneLayoutFor(
+        const PaneInputs(
+          size: iphoneSize,
+          padding: iphonePadding,
+          signal: DisplaySignal.unsupported,
+          bodySize: 17,
+          closedContentWidth: 382,
+        ),
+      )
+      ..media = iphoneMedia;
+    final before = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+    tracker.settled = true;
+    final after = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+    expect(after.duoPolish, isFalse);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.layout}), isTrue);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.duoPolish}), isFalse);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.mode}), isFalse);
+    tracker.dispose();
+  });
+
+  test('unfolding into split reaches mode and Duo flag dependents', () {
+    final signal = DisplayWire.decode(DisplayWire.flatWide);
+    final tracker = PaneTracker()
+      ..layout = paneLayoutFor(
+        const PaneInputs(
+          size: iphoneSize,
+          padding: iphonePadding,
+          signal: DisplaySignal.unsupported,
+          bodySize: 17,
+          closedContentWidth: 382,
+        ),
+      )
+      ..media = iphoneMedia;
+    final before = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+    tracker
+      ..layout = paneLayoutFor(
+        PaneInputs(
+          size: signal.size,
+          padding: signal.padding,
+          signal: signal,
+          bodySize: 17,
+          closedContentWidth: AppDuo.closedContentWidth,
+        ),
+      )
+      ..media = MediaQueryData(size: signal.size, padding: signal.padding)
+      ..supported = true
+      ..regular = true
+      ..innerDisplay = true;
+    final after = PaneLayoutScope(tracker: tracker, child: const SizedBox());
+    expect(after.duoPolish, isTrue);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.mode}), isTrue);
+    expect(after.updateShouldNotifyDependent(before, {PaneAspect.duoPolish}), isTrue);
     tracker.dispose();
   });
 
@@ -349,77 +352,6 @@ void main() {
       paneSelection(Uri.parse('/reflections?week=2026-11-09&period=weekly')),
     );
     expect(paneSelection(Uri.parse('/entry/a?other=value')), paneSelection(Uri(path: '/entry/a')));
-  });
-
-  test('a flat tall sheet is capped at closed width and stays centered', () {
-    final rect = modalFrameRect(Offset.zero & tallSize, capWidth: 382);
-    expect(rect.width, 382);
-    expect(rect.center, tallSize.center(Offset.zero));
-  });
-
-  test('a book sheet remains wholly in the trailing half', () {
-    const modal = Rect.fromLTRB(496, 0, 867, 669);
-    expect(modalFrameRect(modal, capWidth: 382), modal);
-  });
-
-  test('a laptop sheet remains wholly below the fold', () {
-    const modal = Rect.fromLTRB(0, 496, 669, 951);
-    final rect = modalFrameRect(modal, capWidth: 382);
-    expect(rect.top, modal.top);
-    expect(rect.bottom, modal.bottom);
-    expect(rect.width, 382);
-    expect(rect.center, modal.center);
-  });
-
-  test('a regular iPhone sheet retains its full width', () {
-    final rect = Offset.zero & iphoneSize;
-    expect(modalFrameRect(rect), rect);
-  });
-
-  test('a supported regular iPhone keeps all 402 points of sheet width', () {
-    final signal = DisplayWire.decode(DisplayWire.iphone);
-    final layout = paneLayoutFor(
-      PaneInputs(
-        size: iphoneSize,
-        padding: iphonePadding,
-        signal: signal,
-        bodySize: 17,
-        closedContentWidth: AppDuo.closedContentWidth,
-      ),
-    );
-    expect(signal.supported, isTrue);
-    expect(layout.mode, PaneMode.single);
-    final rect = modalFrameRect(
-      layout.modal,
-      capWidth: modalWidthCap(layout, AppDuo.closedContentWidth),
-    );
-    expect(rect.width, 402);
-    expect(rect, layout.modal);
-  });
-
-  test('only split layouts apply the sheet width cap', () {
-    for (final (wire, expectedCap) in [
-      (DisplayWire.flatWide, AppDuo.closedContentWidth),
-      (DisplayWire.bookWide, AppDuo.closedContentWidth),
-      (DisplayWire.flatTall, null),
-      (DisplayWire.laptop, null),
-      (DisplayWire.cover, null),
-      (DisplayWire.unsupported, null),
-    ]) {
-      final signal = DisplayWire.decode(wire);
-      final layout = paneLayoutFor(
-        PaneInputs(
-          size: signal.size,
-          padding: signal.padding,
-          signal: signal,
-          bodySize: 17,
-          closedContentWidth: AppDuo.closedContentWidth,
-        ),
-      );
-      expect(modalWidthCap(layout, AppDuo.closedContentWidth), expectedCap);
-      expect(modalWidthCap(layout, null), isNull);
-    }
-    expect(modalWidthCap(null, AppDuo.closedContentWidth), isNull);
   });
 
   test('a full window pane leaves a regular iPhone media query intact', () {

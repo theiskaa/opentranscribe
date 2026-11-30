@@ -114,6 +114,48 @@ void main() {
       await monitor.dispose();
     });
 
+    test('has not answered before it hears anything', () {
+      final monitor = fake().monitor();
+
+      expect(monitor.hasAnswered, isFalse);
+    });
+
+    test('a pending probe is not an answer, the push that settles it is', () async {
+      final channel = fake(current: {'supported': false, 'pending': true});
+      final monitor = channel.monitor()..start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(monitor.current, DisplaySignal.unknown);
+      expect(monitor.hasAnswered, isFalse);
+
+      channel.push(DisplayWire.flatWide);
+      await monitor.answered;
+
+      expect(monitor.hasAnswered, isTrue);
+      expect(monitor.current, DisplayWire.decode(DisplayWire.flatWide));
+
+      await monitor.dispose();
+    });
+
+    test('an unsupported probe answers at once, though it changes nothing', () async {
+      final monitor = fake(current: {'supported': false}).monitor()..start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(monitor.hasAnswered, isTrue);
+      expect(monitor.current, DisplaySignal.unsupported);
+
+      await monitor.dispose();
+    });
+
+    test('a broken channel answers, so a launch never waits on it', () async {
+      final monitor = fake(broken: true).monitor()..start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(monitor.hasAnswered, isTrue);
+
+      await monitor.dispose();
+    });
+
     test('starting twice listens once and probes once', () async {
       final channel = fake(pushes: [DisplayWire.cover]);
       final monitor = channel.monitor()

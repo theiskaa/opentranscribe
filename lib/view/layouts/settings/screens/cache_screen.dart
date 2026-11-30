@@ -446,7 +446,7 @@ class _KindRow extends StatelessWidget {
             child: AppIcon(
               icon,
               size: AppIconSize.tile,
-              color: duoInnerOf(context) ? theme.onAccent : theme.text,
+              color: settingsTokensOf(context).tileGlyph,
             ),
           ),
           const SizedBox(width: AppSpacing.md),

@@ -6,10 +6,18 @@ import 'package:opentranscribe/core/state/theme_cubit.dart';
 /// Siblings stagger via [delay]. Skips entirely when the platform asks for
 /// reduced motion.
 class EntranceRise extends StatefulWidget {
-  const EntranceRise({required this.child, this.delay = Duration.zero, super.key});
+  const EntranceRise({
+    required this.child,
+    this.delay = Duration.zero,
+    this.played = false,
+    super.key,
+  });
 
   final Widget child;
   final Duration delay;
+
+  /// The entrance already played in an earlier mount: this one starts still.
+  final bool played;
 
   @override
   State<EntranceRise> createState() => _EntranceRiseState();
@@ -33,7 +41,7 @@ class _EntranceRiseState extends State<EntranceRise> with SingleTickerProviderSt
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (context.reduceMotion) {
+    if (widget.played || context.reduceMotion) {
       _controller.value = 1;
     } else if (widget.delay == Duration.zero) {
       _controller.forward();

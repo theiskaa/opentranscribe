@@ -13,9 +13,9 @@ enum PaneMode { single, split }
 /// [horizontal] side to side (the laptop pose).
 enum FoldAxis { vertical, horizontal }
 
-/// How the recorder lays out. [column] is today's screen. [sideBySide] puts
-/// the clock, the wave and the controls on the leading half and the live
-/// words on the trailing half. [stacked] puts the words and the clock on top
+/// How the recorder lays out. [column] is one column over the whole screen.
+/// [sideBySide] puts the clock, the wave and the controls on the leading half
+/// and the live words on the trailing half. [stacked] puts the words and the clock on top
 /// and the wave and the controls below the fold.
 enum RecorderArrangement { column, sideBySide, stacked }
 

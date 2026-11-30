@@ -1,8 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:opentranscribe/view/widgets/duo_style.dart';
-import 'package:opentranscribe/view/widgets/app_top_bar.dart';
-import 'package:opentranscribe/view/layouts/home/components/week_calendar.dart';
-import 'package:opentranscribe/core/theming/superellipse.dart';
+import 'package:opentranscribe/view/layouts/home/components/journal_content_top.dart';
 import 'package:opentranscribe/core/utils/haptics.dart';
 import 'package:flutter/rendering.dart';
 
@@ -184,17 +182,14 @@ class _ReflectionHomeCardState extends State<ReflectionHomeCard> {
       ),
     );
     final inner = duoJournalOf(context);
-    if (!selected && PaneLayoutScope.maybeOf(context)?.layout.mode == PaneMode.split) {
+    if (!selected &&
+        PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split) {
       _revealed = false;
     }
     if (selected && !_revealed) {
       _revealed = true;
       final scroll = Scrollable.maybeOf(context)?.position;
-      final line =
-          AppTopBar.largeHeightOf(context) +
-          AppSpacing.md +
-          WeekCalendar.heightOf(context) +
-          theme.topBar.fadeTail;
+      final line = journalContentTopOf(context);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_selected || scroll == null) return;
         final box = context.findRenderObject();
@@ -212,17 +207,22 @@ class _ReflectionHomeCardState extends State<ReflectionHomeCard> {
       );
     }
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: inner ? AppDuo.selectionInset : AppSpacing.xl),
+      padding: EdgeInsets.symmetric(
+        horizontal: inner ? AppDuo.selectionInset + AppDuo.rowHorizontalInset : AppSpacing.xl,
+      ),
       child: Semantics(
-        selected: PaneLayoutScope.maybeOf(context)?.layout.mode == PaneMode.split ? selected : null,
+        selected:
+            PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split
+            ? selected
+            : null,
         child: Touchable(
           onTap: () {
             if (inner) Haptics.selection();
             widget.onTap();
           },
-          child: _ReflectionSurface(
-            inner: inner,
-            selected: selected,
+          child: DitherCard(
+            background: selected ? theme.calendar.tileFill : null,
+            border: selected ? theme.calendar.cursorBorder : null,
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
@@ -289,35 +289,6 @@ class _QuietMarker extends StatelessWidget {
         const SizedBox(width: AppSpacing.sm),
         Flexible(child: Text(label, style: style)),
       ],
-    );
-  }
-}
-
-class _ReflectionSurface extends StatelessWidget {
-  const _ReflectionSurface({required this.inner, required this.selected, required this.child});
-
-  final bool inner;
-  final bool selected;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.theme;
-    if (!inner) {
-      return DitherCard(
-        background: selected ? theme.calendar.tileFill : null,
-        border: selected ? theme.calendar.cursorBorder : null,
-        child: child,
-      );
-    }
-    return AnimatedContainer(
-      duration: context.reduceMotion ? Duration.zero : theme.motion.selectionFade,
-      curve: Curves.easeOut,
-      decoration: SuperellipseDecoration(
-        borderRadius: AppDuo.selectionRadius,
-        color: selected ? theme.duo.selectionFill : theme.duo.surfaceElevated,
-      ),
-      child: child,
     );
   }
 }

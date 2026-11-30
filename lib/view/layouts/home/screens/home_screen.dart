@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:opentranscribe/core/app/deps.dart';
@@ -24,8 +23,11 @@ import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:opentranscribe/core/utils/haptics.dart';
 import 'package:opentranscribe/core/utils/duo_layout.dart';
-import 'package:opentranscribe/l10n/generated/app_localizations.dart';
 import 'package:opentranscribe/view/layouts/home/components/day_glide.dart';
+import 'package:opentranscribe/view/layouts/home/components/duo_journal_scroll.dart';
+import 'package:opentranscribe/view/layouts/home/components/journal_content_top.dart';
+import 'package:opentranscribe/view/layouts/home/components/journal_place.dart';
+import 'package:opentranscribe/view/layouts/home/components/journal_chrome.dart';
 import 'package:opentranscribe/view/layouts/home/components/journal_split.dart';
 import 'package:opentranscribe/view/layouts/home/components/entry_row.dart';
 import 'package:opentranscribe/view/layouts/home/components/home_empty.dart';
@@ -68,14 +70,21 @@ class _Journal extends StatefulWidget {
   const _Journal();
 
   @override
-  State<_Journal> createState() => _HomeScreenState();
+  State<_Journal> createState() => _JournalState();
 }
 
-class _HomeScreenState extends State<_Journal> {
+class _JournalState extends State<_Journal> {
   /// First day of the calendar's visible week, feeding the bar's month.
   final ValueNotifier<DateTime> _visibleWeek = ValueNotifier(DateTime.now());
 
-  final ScrollController _scroll = ScrollController();
+  final JournalScrollController _scroll = JournalScrollController();
+
+  /// Whether the last build laid the journal out in the Duo's design; null
+  /// before the first.
+  bool? _duoJournal;
+
+  /// Whether the last build held the take's slot, so its unfold plays once.
+  bool _takeShown = false;
 
   final SectionTracker _sections = SectionTracker();
 
@@ -136,7 +145,7 @@ class _HomeScreenState extends State<_Journal> {
   late final PullToRecordGesture _pullGesture = PullToRecordGesture(
     onArm: Haptics.selection,
     onDisarm: Haptics.light,
-    onFire: _openRecorder,
+    onFire: () => openRecorder(context),
   );
 
   /// Set from the theme each build: the list's resting top, past the chrome
@@ -185,17 +194,6 @@ class _HomeScreenState extends State<_Journal> {
     }
     if (notification is ScrollEndNotification) _pullGesture.settle();
     return false;
-  }
-
-  void _openRecorder() {
-    Haptics.medium();
-    final home = context.read<HomeCubit>();
-    // Refresh on return: the sheet saves a new entry.
-    final entries = context.read<EntriesCubit>();
-    context.pushNamed(Routes.recordName).then((_) {
-      entries.load();
-      home.load();
-    });
   }
 
   void _glideTo(double offset) {
@@ -263,6 +261,26 @@ class _HomeScreenState extends State<_Journal> {
     if ((next - _tail).abs() > 0.5) setState(() => _tail = next);
   }
 
+  /// The other design remounts the list at its top. Its place is read off
+  /// the old layout, still current while this build runs, and put back
+  /// inside the new list's first layout, whenever that comes: under an
+  /// opaque page the journal lays nothing out until it shows again.
+  void _keepPlace() {
+    // A place not yet put back is still the journal's: nothing laid out since.
+    if (_scroll.restore != null || !_scroll.hasClients) return;
+    _sections.remeasure(_scroll);
+    final place = journalPlaceAt(
+      offset: _scroll.offset,
+      line: _contentTop,
+      starts: _sections.starts,
+      viewed: _sections.viewedDay.value,
+    );
+    _scroll.restore = (_) {
+      _sections.measure();
+      return journalOffsetFor(place, line: _contentTop, starts: _sections.starts);
+    };
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -276,16 +294,11 @@ class _HomeScreenState extends State<_Journal> {
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
-    // The strip gets a breath under the subtitle; resting content starts
-    // fully past the fade tail so the first splitter is never washed.
-    _contentTop = duoJournalOf(context)
-        ? MediaQuery.paddingOf(context).top +
-              duoJournalTopInsetOf(context) +
-              duoReadingGridOf(context).bodyTop
-        : AppTopBar.largeHeightOf(context) +
-              AppSpacing.md +
-              WeekCalendar.heightOf(context) +
-              theme.topBar.fadeTail;
+    final duo = duoJournalOf(context);
+    if (_duoJournal != null && duo != _duoJournal) _keepPlace();
+    _duoJournal = duo;
+    final grid = duo ? duoReadingGridOf(context) : null;
+    _contentTop = journalContentTopOf(context, grid: grid);
 
     return ColoredBox(
       color: theme.screens.home,
@@ -314,6 +327,9 @@ class _HomeScreenState extends State<_Journal> {
           // The adopted record's day is not an arrival: the take's slot has
           // been standing under that title since its pass began.
           final newDays = newEntryDays(_seenDays, state.entryDays);
+          final takeShown = state.takePending || writing != null;
+          final takeFresh = takeShown && !_takeShown;
+          _takeShown = takeShown;
           _enteredDays.addAll(
             adopted == null ? newDays : newDays.difference({localDayOf(adopted.createdAt)}),
           );
@@ -369,11 +385,12 @@ class _HomeScreenState extends State<_Journal> {
               // first LOADED build seeds the ledger settled. Diffing before the
               // cubit's first real read would run against its empty placeholder
               // and mark the whole history newly arrived.
-              if (reflectionsState.loaded) {
-                final previous = _seenReflections;
-                if (previous != null) _enteredCards.addAll(newlyReflected(previous, reflections));
-                _seenReflections = reflections;
-              }
+              final previous = _seenReflections;
+              final freshCards = reflectionsState.loaded && previous != null
+                  ? newlyReflected(previous, reflections)
+                  : const <ReflectionCardKey>{};
+              _enteredCards.addAll(freshCards);
+              if (reflectionsState.loaded) _seenReflections = reflections;
 
               final sectionDays = [for (final section in state.sections) section.day];
               final cards = reflectionCardsForSections(
@@ -412,13 +429,16 @@ class _HomeScreenState extends State<_Journal> {
                                 ),
                               )
                             : _RecordsList(
-                                key: _sections.listKey,
                                 state: state,
                                 cards: cards,
                                 departingCards: _departingCards,
                                 enteredCards: _enteredCards,
                                 enteredEntries: _enteredEntries,
                                 enteredDays: _enteredDays,
+                                freshCards: freshCards,
+                                freshEntries: arrived,
+                                freshDays: newDays,
+                                takeFresh: takeFresh,
                                 takePending: state.takePending,
                                 takeForecast: _takeForecast,
                                 writing: writing,
@@ -487,7 +507,8 @@ class _HomeScreenState extends State<_Journal> {
                           final now = DateTime.now();
                           final today = DateTime(now.year, now.month, now.day);
                           return _HomeChrome(
-                            activeDay: duoJournalOf(context)
+                            grid: grid,
+                            activeDay: duo
                                 ? duoJournalHeadingDay(
                                     viewed: viewed,
                                     today: today,
@@ -529,6 +550,7 @@ class _HomeScreenState extends State<_Journal> {
 /// under it.
 class _HomeChrome extends StatefulWidget {
   const _HomeChrome({
+    required this.grid,
     required this.activeDay,
     required this.visibleWeek,
     required this.state,
@@ -538,6 +560,8 @@ class _HomeChrome extends StatefulWidget {
     required this.onVisibleWeekChanged,
   });
 
+  /// The Duo journal's reading grid; null on every other journal.
+  final DuoReadingGrid? grid;
   final DateTime activeDay;
 
   /// First day of the calendar's visible week; its month renders after the dot.
@@ -571,8 +595,8 @@ class _HomeChromeState extends State<_HomeChrome> {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final locale = localeTag(context);
-    final inner = duoJournalOf(context);
-    final grid = inner ? duoReadingGridOf(context) : null;
+    final grid = widget.grid;
+    final stripGap = grid == null ? AppSpacing.md : grid.stripTop - grid.header;
     return AppTopBar(
       // Home is the base of the stack; never a back chevron, not even the
       // phantom one that flickers in while a pushed route pops off above it.
@@ -580,11 +604,11 @@ class _HomeChromeState extends State<_HomeChrome> {
       // Nothing native scrolls under the home bar, so the drawn fade stands in
       // for the native material and skips its re-stage flicker on return.
       nativeMaterial: false,
-      barHeight: inner ? grid!.header : AppTopBar.largeRowHeightOf(context),
-      contentTopInset: inner ? duoJournalTopInsetOf(context) : 0,
+      barHeight: grid?.header ?? AppTopBar.largeRowHeightOf(context),
+      contentTopInset: grid == null ? 0 : duoJournalTopInsetOf(context, grid),
       onTitleTap: widget.onTitleTap,
       actions: [
-        if (PaneLayoutScope.of(context).layout.mode != PaneMode.split)
+        if (PaneLayoutScope.trackerOf(context, PaneAspect.mode).layout.mode != PaneMode.split)
           Padding(
             padding: EdgeInsets.only(
               top: PageBarScope.placementOf(context) == PageBarPlacement.vertical
@@ -596,8 +620,8 @@ class _HomeChromeState extends State<_HomeChrome> {
       ],
       // The top padding settles the block lower in the row, off the status
       // area.
-      title: inner
-          ? _DuoHomeHeading(day: widget.activeDay, direction: _direction)
+      title: grid != null
+          ? DuoHomeHeading(day: widget.activeDay, direction: _direction, grid: grid)
           : Padding(
               padding: const EdgeInsets.only(top: AppSpacing.md),
               child: RollingText(
@@ -608,7 +632,7 @@ class _HomeChromeState extends State<_HomeChrome> {
             ),
       // While a take is being saved the line is its progress instead, since
       // the entry lands only once its pass does.
-      subtitle: inner
+      subtitle: grid != null
           ? null
           : BatchProgressLine(
               select: (passes) => passes.take,
@@ -618,7 +642,7 @@ class _HomeChromeState extends State<_HomeChrome> {
               direction: _direction,
             ),
       bottom: Padding(
-        padding: EdgeInsets.only(top: inner ? grid!.stripTop - grid.header : AppSpacing.md),
+        padding: EdgeInsets.only(top: stripGap),
         child: WeekCalendar(
           entryDays: widget.state.entryDays,
           firstEntryDay: widget.state.firstEntryDay,
@@ -628,8 +652,7 @@ class _HomeChromeState extends State<_HomeChrome> {
           homeTick: widget.homeTick,
         ),
       ),
-      bottomHeight:
-          (inner ? grid!.stripTop - grid.header : AppSpacing.md) + WeekCalendar.heightOf(context),
+      bottomHeight: stripGap + WeekCalendar.heightOf(context),
     );
   }
 }
@@ -638,10 +661,15 @@ class _HomeChromeState extends State<_HomeChrome> {
 /// the reflections pager landed on its period and start, entering with the
 /// app's rise only when it arrived while home was up.
 class _ReflectionCardSlot extends StatelessWidget {
-  const _ReflectionCardSlot({required this.reflection, required this.entrance});
+  const _ReflectionCardSlot({
+    required this.reflection,
+    required this.entrance,
+    required this.fresh,
+  });
 
   final Reflection reflection;
   final bool entrance;
+  final bool fresh;
 
   @override
   Widget build(BuildContext context) {
@@ -653,7 +681,7 @@ class _ReflectionCardSlot extends StatelessWidget {
       ),
     );
     if (!entrance) return card;
-    return EntranceRise(child: card);
+    return EntranceRise(played: !fresh, child: card);
   }
 }
 
@@ -669,6 +697,7 @@ class _ReflectionCardGroup extends StatelessWidget {
     required this.reflections,
     required this.entered,
     required this.gapless,
+    this.fresh = const {},
     this.folding = const {},
     super.key,
   });
@@ -681,6 +710,9 @@ class _ReflectionCardGroup extends StatelessWidget {
 
   /// Cards that arrived while home was up; only these enter with motion.
   final Set<ReflectionCardKey> entered;
+
+  /// Cards that arrived in this build; any other entered card mounts settled.
+  final Set<ReflectionCardKey> fresh;
 
   /// The group leads the list, so it carries no break above it.
   final bool gapless;
@@ -714,6 +746,7 @@ class _ReflectionCardGroup extends StatelessWidget {
                     _ReflectionCardSlot(
                       reflection: reflection,
                       entrance: entered.contains(cardKeyOf(reflection)),
+                      fresh: fresh.contains(cardKeyOf(reflection)),
                     ),
                   ],
                 ),
@@ -725,6 +758,11 @@ class _ReflectionCardGroup extends StatelessWidget {
   }
 }
 
+/// Where a timeline arrival's unfold starts: from nothing in the build it
+/// arrived in, already open in any later mount, so a list remounted in the
+/// other design never replays it.
+double arrivalStart({required bool fresh}) => fresh ? 0 : 1;
+
 /// A timeline piece that arrived while home was up UNFOLDS into its seat -
 /// the list glides apart to make room while it fades in - because a
 /// full-height insert jumps everything below it, and no fade can mask a
@@ -734,16 +772,24 @@ class _ReflectionCardGroup extends StatelessWidget {
 /// their arrivals. Once settled, the clip relaxes so the delete disc keeps
 /// its sanctioned spill into the row gap.
 class _ArrivalUnfold extends StatelessWidget {
-  const _ArrivalUnfold({required this.entrance, required this.child, super.key});
+  const _ArrivalUnfold({
+    required this.entrance,
+    required this.fresh,
+    required this.child,
+    super.key,
+  });
 
   final bool entrance;
+
+  /// Arrived in this build; a later mount starts open ([arrivalStart]).
+  final bool fresh;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (!entrance) return child;
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
+      tween: Tween(begin: arrivalStart(fresh: fresh), end: 1),
       duration: context.reduceMotion ? Duration.zero : context.theme.motion.expand,
       curve: Curves.easeOutCubic,
       builder: (context, t, child) => _Fold(t: t, child: child!),
@@ -828,6 +874,10 @@ class _RecordsList extends StatelessWidget {
     required this.enteredCards,
     required this.enteredEntries,
     required this.enteredDays,
+    required this.freshCards,
+    required this.freshEntries,
+    required this.freshDays,
+    required this.takeFresh,
     required this.takePending,
     required this.takeForecast,
     required this.writing,
@@ -843,7 +893,6 @@ class _RecordsList extends StatelessWidget {
     required this.tail,
     required this.openRow,
     required this.onDelete,
-    super.key,
   });
 
   final HomeState state;
@@ -865,6 +914,14 @@ class _RecordsList extends StatelessWidget {
   /// Days that arrived while home was up; their splitters unfold with their
   /// first row.
   final Set<DateTime> enteredDays;
+
+  /// The cards, entries and days that arrived in this build, and whether the
+  /// take's slot did: only these play their entrance from the start, so a
+  /// list remounted in the other design keeps every other one settled.
+  final Set<ReflectionCardKey> freshCards;
+  final Set<String> freshEntries;
+  final Set<DateTime> freshDays;
+  final bool takeFresh;
 
   /// A take is being transcribed and holds a place at the top of its day.
   final bool takePending;
@@ -952,12 +1009,12 @@ class _RecordsList extends StatelessWidget {
     bool gapless(int s) => leads(s) || cards[s] != null;
 
     final inner = duoJournalOf(context);
-    final groups = duoJournalHeaders(sectionDays, DateTime.now());
-    final children = <Widget>[
+    final leading = <Widget>[
       if (takeAlive && takeLeads) ...[
         _SplitterLabel(day: takeDay!, gapless: true),
         _TakeSlot(
           key: const ValueKey('take'),
+          fresh: takeFresh,
           entry: writing,
           forecast: takeForecast,
           sample: takeSample,
@@ -965,93 +1022,81 @@ class _RecordsList extends StatelessWidget {
           onWritten: onWritten,
         ),
       ],
-      for (final (s, section) in sections.indexed) ...[
-        for (final (g, day) in ghosts[s].indexed) ...[
-          if (departingCards[day] != null)
-            _DepartingCardGroup(
-              key: ValueKey('departing-cards-${day.toIso8601String()}'),
-              reflections: departingCards[day]!,
-              gapless: !takeLeads && s == 0 && g == 0,
-            ),
-          _DepartingSplitter(
-            key: ValueKey('departing-${day.toIso8601String()}'),
-            day: day,
-            gapless: (!takeLeads && s == 0 && g == 0) || departingCards[day] != null,
-            onEnd: () => onDepartureEnd(day),
-          ),
-        ],
-        if (cards[s] != null)
-          // Keyed on the day, not the index: an insert or delete above must
-          // not hand this group's gap to another section's mid-flight.
-          _ReflectionCardGroup(
-            key: ValueKey('cards-${section.day.toIso8601String()}'),
-            reflections: cards[s]!,
-            entered: enteredCards,
-            gapless: leads(s),
-            folding: unseating,
-          ),
-        // Keyed (like the rows) so an insert or delete above cannot
-        // re-inflate the slot at its shifted index and replay the entrance.
-        if (inner)
-          _DuoDayMarker(
-            day: section.day,
-            group: groups[s],
-            labelKey: splitterKeys.putIfAbsent(section.day, GlobalKey.new),
-            folded: allDying(sectionIds[s], dyingIds),
-          )
-        else
-          _ArrivalUnfold(
-            key: ValueKey(section.day),
-            entrance: enteredDays.contains(section.day),
-            // A day whose every row is mid-exit folds its title WITH them, on
-            // the exit's own clock, so the emit lands on a seam already
-            // closed; a refused delete retargets it back open.
-            child: _FoldAway(
-              folded: allDying(sectionIds[s], dyingIds),
-              child: _SplitterLabel(
-                day: section.day,
-                gapless: gapless(s),
-                labelKey: splitterKeys.putIfAbsent(section.day, GlobalKey.new),
+    ];
+    final slices = <JournalDaySlice>[
+      for (final (s, section) in sections.indexed)
+        (
+          day: section.day,
+          before: [
+            for (final (g, day) in ghosts[s].indexed) ...[
+              if (departingCards[day] != null)
+                _DepartingCardGroup(
+                  key: ValueKey('departing-cards-${day.toIso8601String()}'),
+                  reflections: departingCards[day]!,
+                  gapless: !takeLeads && s == 0 && g == 0,
+                ),
+              _DepartingSplitter(
+                key: ValueKey('departing-${day.toIso8601String()}'),
+                day: day,
+                gapless: (!takeLeads && s == 0 && g == 0) || departingCards[day] != null,
+                onEnd: () => onDepartureEnd(day),
               ),
-            ),
-          ),
-        if (s == takeSection)
-          _TakeSlot(
-            key: const ValueKey('take'),
-            entry: writing,
-            forecast: takeForecast,
-            sample: takeSample,
-            last: allDying(sectionIds[s].where((id) => id != writingId), dyingIds),
-            onWritten: onWritten,
-          ),
-        // The record the take's slot is writing renders THERE, not here:
-        // its row is the same one, and the ink is how it arrives.
-        for (final (i, entry) in section.entries.indexed)
-          if (entry.id != writingId)
-            // Keyed so an entry insert or delete above cannot re-inflate the
-            // slot at its shifted index and replay the entrance.
-            _ArrivalUnfold(
-              key: ValueKey(entry.id),
-              entrance: enteredEntries.contains(entry.id),
-              child: EntryRow(
-                entry: entry,
-                // A dying successor is already gone for layout: the gap and
-                // rail close in step with its exit, and the emit changes
-                // nothing.
-                last: allDying(sectionIds[s].skip(i + 1), dyingIds),
-                openId: openRow,
-                onDelete: onDelete,
-                onDeleteStart: () => onRowDeleteStart(entry.id, section.day),
-                onTap: () {
-                  context.read<EntriesCubit>().load();
-                  Deps.i.router.selectHomeDetail(
-                    Routes.entryName,
-                    pathParameters: {'id': entry.id},
-                  );
-                },
+            ],
+            if (cards[s] != null)
+              // Keyed on the day, not the index: an insert or delete above must
+              // not hand this group's gap to another section's mid-flight.
+              _ReflectionCardGroup(
+                key: ValueKey('cards-${section.day.toIso8601String()}'),
+                reflections: cards[s]!,
+                entered: enteredCards,
+                fresh: freshCards,
+                gapless: leads(s),
+                folding: unseating,
               ),
-            ),
-      ],
+          ],
+          after: [
+            if (s == takeSection)
+              _TakeSlot(
+                key: const ValueKey('take'),
+                fresh: takeFresh,
+                entry: writing,
+                forecast: takeForecast,
+                sample: takeSample,
+                last: allDying(sectionIds[s].where((id) => id != writingId), dyingIds),
+                onWritten: onWritten,
+              ),
+            // The record the take's slot is writing renders THERE, not here:
+            // its row is the same one, and the ink is how it arrives.
+            for (final (i, entry) in section.entries.indexed)
+              if (entry.id != writingId)
+                // Keyed so an entry insert or delete above cannot re-inflate the
+                // slot at its shifted index and replay the entrance.
+                _ArrivalUnfold(
+                  key: ValueKey(entry.id),
+                  entrance: enteredEntries.contains(entry.id),
+                  fresh: freshEntries.contains(entry.id),
+                  child: EntryRow(
+                    entry: entry,
+                    // A dying successor is already gone for layout: the gap and
+                    // rail close in step with its exit, and the emit changes
+                    // nothing.
+                    last: allDying(sectionIds[s].skip(i + 1), dyingIds),
+                    openId: openRow,
+                    onDelete: onDelete,
+                    onDeleteStart: () => onRowDeleteStart(entry.id, section.day),
+                    onTap: () {
+                      context.read<EntriesCubit>().load();
+                      Deps.i.router.selectHomeDetail(
+                        Routes.entryName,
+                        pathParameters: {'id': entry.id},
+                      );
+                    },
+                  ),
+                ),
+          ],
+        ),
+    ];
+    final trailing = <Widget>[
       for (final (g, day) in ghosts[sections.length].indexed) ...[
         if (departingCards[day] != null)
           _DepartingCardGroup(
@@ -1068,14 +1113,50 @@ class _RecordsList extends StatelessWidget {
       ],
     ];
     if (inner) {
-      return _DuoJournalScroll(
+      final groups = duoJournalHeaders(sectionDays, DateTime.now());
+      return DuoJournalScroll(
         controller: controller,
         top: topPadding,
         bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.xl + tail,
         sides: sides,
-        children: children,
+        leading: leading,
+        sections: [
+          for (final (s, slice) in slices.indexed)
+            DuoJournalSection(
+              slice: slice,
+              group: allDying(sectionIds[s], dyingIds) ? null : groups[s],
+              labelKey: splitterKeys.putIfAbsent(slice.day, GlobalKey.new),
+            ),
+        ],
+        trailing: trailing,
       );
     }
+    final children = <Widget>[
+      ...leading,
+      for (final (s, slice) in slices.indexed) ...[
+        ...slice.before,
+        // Keyed (like the rows) so an insert or delete above cannot
+        // re-inflate the slot at its shifted index and replay the entrance.
+        _ArrivalUnfold(
+          key: ValueKey(slice.day),
+          entrance: enteredDays.contains(slice.day),
+          fresh: freshDays.contains(slice.day),
+          // A day whose every row is mid-exit folds its title WITH them, on
+          // the exit's own clock, so the emit lands on a seam already
+          // closed; a refused delete retargets it back open.
+          child: _FoldAway(
+            folded: allDying(sectionIds[s], dyingIds),
+            child: _SplitterLabel(
+              day: slice.day,
+              gapless: gapless(s),
+              labelKey: splitterKeys.putIfAbsent(slice.day, GlobalKey.new),
+            ),
+          ),
+        ),
+        ...slice.after,
+      ],
+      ...trailing,
+    ];
     return ListView(
       controller: controller,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -1092,6 +1173,7 @@ class _RecordsList extends StatelessWidget {
 /// inside its day's section), so the ink that waits is the ink that resolves.
 class _TakeSlot extends StatelessWidget {
   const _TakeSlot({
+    required this.fresh,
     required this.entry,
     required this.forecast,
     required this.sample,
@@ -1100,6 +1182,7 @@ class _TakeSlot extends StatelessWidget {
     super.key,
   });
 
+  final bool fresh;
   final Entry? entry;
   final TakeForecast? forecast;
   final String sample;
@@ -1110,6 +1193,7 @@ class _TakeSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     return _ArrivalUnfold(
       entrance: true,
+      fresh: fresh,
       child: TakeRow(
         entry: entry,
         forecast: forecast,
@@ -1198,174 +1282,4 @@ class _DepartingCardGroup extends StatelessWidget {
       child: _ReflectionCardGroup(reflections: reflections, entered: const {}, gapless: gapless),
     );
   }
-}
-
-class _DuoHomeHeading extends StatelessWidget {
-  const _DuoHomeHeading({required this.day, required this.direction});
-
-  final DateTime day;
-  final int direction;
-
-  @override
-  Widget build(BuildContext context) {
-    final grid = duoReadingGridOf(context);
-    final today = localDayOf(DateTime.now());
-    final locale = localeTag(context);
-    return SizedBox.expand(
-      child: Stack(
-        children: [
-          Positioned(
-            top: grid.journalTop,
-            left: 0,
-            right: 0,
-            child: RollingText(
-              text: day == today
-                  ? AppLocalizations.of(context)!.duoJournalToday
-                  : DateFormat.MMMMd(locale).format(day),
-              direction: direction,
-              style: AppType.digits(DuoTheme.journalTitle).copyWith(color: context.theme.text),
-            ),
-          ),
-          Positioned(
-            top: grid.metadataTop,
-            left: 0,
-            right: 0,
-            child: BatchProgressLine(
-              select: (passes) => passes.take,
-              fallback: day == today
-                  ? DateFormat.yMMMMd(locale).format(day)
-                  : '${DateFormat.EEEE(locale).format(day)} · ${DateFormat.yMMMM(locale).format(day)}',
-              direction: direction,
-              style: AppType.digits(DuoTheme.metadata),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DuoDayMarker extends StatelessWidget {
-  const _DuoDayMarker({
-    required this.day,
-    required this.group,
-    required this.labelKey,
-    required this.folded,
-  });
-
-  final DateTime day;
-  final DateTime? group;
-  final GlobalKey labelKey;
-  final bool folded;
-
-  @override
-  Widget build(BuildContext context) => SizedBox.shrink(key: labelKey);
-}
-
-class _DuoJournalScroll extends StatelessWidget {
-  const _DuoJournalScroll({
-    required this.controller,
-    required this.top,
-    required this.bottom,
-    required this.sides,
-    required this.children,
-  });
-
-  final ScrollController controller;
-  final double top;
-  final double bottom;
-  final EdgeInsets sides;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final slivers = <Widget>[];
-    var group = <Widget>[];
-    Key groupKey = const ValueKey('leading');
-    for (final child in children) {
-      if (child is _DuoDayMarker && child.group != null && !child.folded) {
-        if (group.isNotEmpty) slivers.add(SliverMainAxisGroup(key: groupKey, slivers: group));
-        groupKey = ValueKey(child.group);
-        group = [
-          SliverToBoxAdapter(child: SizedBox.shrink(key: child.labelKey)),
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _DuoDayHeader(
-              day: child.day,
-              group: child.group!,
-              height:
-                  duoTextMetrics(
-                    style: DuoTheme.section,
-                    scaler: MediaQuery.textScalerOf(context),
-                  ).height +
-                  AppSpacing.sm,
-            ),
-          ),
-        ];
-      } else {
-        group.add(SliverToBoxAdapter(key: child.key, child: child));
-      }
-    }
-    if (group.isNotEmpty) slivers.add(SliverMainAxisGroup(key: groupKey, slivers: group));
-    return CustomScrollView(
-      controller: controller,
-      physics: const AlwaysScrollableScrollPhysics(),
-      scrollCacheExtent: const ScrollCacheExtent.pixels(1e5),
-      slivers: [
-        SliverToBoxAdapter(child: SizedBox(height: top)),
-        SliverPadding(
-          padding: sides,
-          sliver: SliverMainAxisGroup(slivers: slivers),
-        ),
-        SliverToBoxAdapter(child: SizedBox(height: bottom)),
-      ],
-    );
-  }
-}
-
-class _DuoDayHeader extends SliverPersistentHeaderDelegate {
-  _DuoDayHeader({required this.day, required this.group, required this.height});
-
-  final DateTime day;
-  final DateTime group;
-  final double height;
-
-  @override
-  double get minExtent => height;
-  @override
-  double get maxExtent => height;
-
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => Builder(
-    builder: (context) {
-      final today = localDayOf(DateTime.now());
-      final locale = localeTag(context);
-      final l10n = AppLocalizations.of(context)!;
-      final month = duoJournalIsMonthly(day, today);
-      final label = month
-          ? DateFormat.yMMMM(locale).format(group)
-          : day == today
-          ? l10n.duoJournalToday
-          : day == DateTime(today.year, today.month, today.day - 1)
-          ? l10n.duoJournalYesterday
-          : '${DateFormat.EEEE(locale).format(day)}, ${DateFormat.MMMd(locale).format(day)}';
-      return ColoredBox(
-        color: context.theme.screens.home,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppDuo.paneInset),
-          child: Align(
-            alignment: AlignmentDirectional.topStart,
-            child: Text(
-              label,
-              style: DuoTheme.section.copyWith(color: context.theme.textSecondary),
-            ),
-          ),
-        ),
-      );
-    },
-  );
-
-  @override
-  bool shouldRebuild(_DuoDayHeader oldDelegate) =>
-      day != oldDelegate.day || group != oldDelegate.group || height != oldDelegate.height;
 }

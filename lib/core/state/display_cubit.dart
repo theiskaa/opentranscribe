@@ -46,30 +46,6 @@ class DisplayCubit extends Cubit<DisplayState> {
     closedContentWidth: closedContentWidthOf(signal) ?? previous.closedContentWidth,
   );
 
-  /// The content width [signal] shows when it is the closed device's window,
-  /// within [AppDuo.closedContentWidthMin] and [AppDuo.closedContentWidthMax];
-  /// null for any other window. Only a full-screen compact window with its
-  /// bar at the side and no fold counts: a Split View half or a Slide Over
-  /// window on the open device is compact too.
-  static double? closedContentWidthOf(DisplaySignal signal) {
-    if (!signal.supported ||
-        !signal.fullScreen ||
-        signal.horizontal != SizeClass.compact ||
-        signal.division != null) {
-      return null;
-    }
-    final barInset = switch (signal.barSide) {
-      BarSide.left => signal.padding.left,
-      BarSide.right => signal.padding.right,
-      BarSide.none => 0.0,
-    };
-    if (barInset <= 0) return null;
-    return (signal.size.width - signal.padding.horizontal).clamp(
-      AppDuo.closedContentWidthMin,
-      AppDuo.closedContentWidthMax,
-    );
-  }
-
   @override
   Future<void> close() async {
     await _sub.cancel();

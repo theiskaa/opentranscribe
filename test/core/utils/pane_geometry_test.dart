@@ -179,7 +179,7 @@ void main() {
   group('the inner display, flat tall', () {
     final layout = layoutOf(DisplayWire.flatTall);
 
-    test('is one pane with horizontal bars, as the phone has always been', () {
+    test('is one pane with horizontal bars, like a phone', () {
       expect(layout.mode, PaneMode.single);
       expect(
         layout.leading,
@@ -216,7 +216,7 @@ void main() {
       expect(layout.recorder, layoutOf(DisplayWire.flatTall).recorder);
     });
 
-    test('is one pane that reports the fold and keeps sheets on the lower splitHalfWidth', () {
+    test('is one pane that reports the fold and keeps sheets on the lower half', () {
       expect(layout.mode, PaneMode.single);
       expect(
         layout.fold,
@@ -229,7 +229,7 @@ void main() {
   group('a regular iPhone', () {
     final layout = layoutOf(DisplayWire.iphone);
 
-    test('is today: one pane, every inset, no side column, a column recorder', () {
+    test('is one pane with every inset, no side column and a column recorder', () {
       const pane = Pane(
         rect: Rect.fromLTWH(0, 0, 402, 874),
         padding: EdgeInsets.fromLTRB(0, 62, 0, 34),

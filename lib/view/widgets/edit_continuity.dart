@@ -67,7 +67,7 @@ class EditContinuity extends StatefulWidget {
 }
 
 class _EditContinuityState extends State<EditContinuity> with WidgetsBindingObserver {
-  PaneTouchTracker? _panes;
+  PaneTracker? _panes;
   ModalRoute<dynamic>? _route;
   ({Size size, PaneMode mode})? _geometry;
   TextEditingValue? _focused;
@@ -96,7 +96,7 @@ class _EditContinuityState extends State<EditContinuity> with WidgetsBindingObse
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _panes = PaneLayoutScope.maybeOf(context);
+    _panes = PaneLayoutScope.maybeTrackerOf(context);
     _route = ModalRoute.of(context);
     final panes = _panes;
     if (panes == null) return;
@@ -159,7 +159,7 @@ class _EditContinuityState extends State<EditContinuity> with WidgetsBindingObse
       _interrupted = false;
       _valueChanged();
       if (PaneScope.maybeOf(context)?.detailRoot == true || _panes?.detailKeys.isNotEmpty == true) {
-        _panes?.touch(PaneTouch.detail);
+        _panes?.touch(PaneRole.detail);
       }
       return;
     }

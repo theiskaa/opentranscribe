@@ -1,17 +1,44 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:opentranscribe/core/models/display_signal.dart';
 import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/routes/pane_stack.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
-import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/core/theming/app_motion.dart';
 import 'package:opentranscribe/core/utils/duo_layout.dart';
 import 'package:opentranscribe/core/utils/pane_geometry.dart';
 
+import '../../support/display_fixtures.dart';
 import '../../support/fake_display_channels.dart';
 
 void main() {
+  test('only a settled reading with a division record is the inner display, folded or flat', () {
+    for (final (wire, expected) in [
+      (DisplayWire.iphone, false),
+      (DisplayWire.cover, false),
+      (DisplayWire.unsupported, false),
+      (DisplayWire.flatWide, true),
+      (DisplayWire.bookWide, true),
+      (DisplayWire.flatTall, true),
+      (DisplayWire.laptop, true),
+    ]) {
+      final signal = DisplayWire.decode(wire);
+      expect(duoInnerDisplay(signal, signal.size), expected);
+    }
+  });
+
+  test('a regular wide window without a division record never passes for the inner display', () {
+    final signal = DisplayWire.decode({...DisplayWire.flatWide, 'regions': const <Object?>[]});
+    expect(signal.horizontal, SizeClass.regular);
+    expect(duoInnerDisplay(signal, signal.size), isFalse);
+  });
+
+  test('an inner reading still describing the cover window is not yet the inner display', () {
+    final signal = DisplayWire.decode(DisplayWire.flatWide);
+    expect(duoInnerDisplay(signal, coverSize), isFalse);
+  });
+
   test('polish stays on the inner display in split or wide layouts', () {
     for (final (wire, expected) in [
       (DisplayWire.iphone, false),
@@ -35,13 +62,8 @@ void main() {
       expect(
         duoPolishEnabled(
           layout: layout,
-          supported: signal.supported,
-          cover: wire == DisplayWire.cover,
-          regular:
-              wire == DisplayWire.flatWide ||
-              wire == DisplayWire.bookWide ||
-              wire == DisplayWire.flatTall ||
-              wire == DisplayWire.laptop,
+          innerDisplay: duoInnerDisplay(signal, signal.size),
+          regular: signal.horizontal == SizeClass.regular,
           window: signal.size,
         ),
         expected,
@@ -49,30 +71,26 @@ void main() {
     }
   });
 
-  test('an unsupported landscape phone and the cover never opt into polish', () {
-    for (final supported in [false, true]) {
-      for (final regular in [false, true]) {
-        expect(
-          duoPolishEnabled(
-            layout: null,
-            supported: supported,
-            cover: true,
-            regular: regular,
-            window: const Size(951, 669),
-          ),
-          false,
-        );
-      }
-    }
+  test('a regular wide window without a division record splits with no Duo polish', () {
+    final signal = DisplayWire.decode({...DisplayWire.flatWide, 'regions': const <Object?>[]});
+    final layout = paneLayoutFor(
+      PaneInputs(
+        size: signal.size,
+        padding: signal.padding,
+        signal: signal,
+        bodySize: 17,
+        closedContentWidth: AppDuo.closedContentWidth,
+      ),
+    );
+    expect(layout.mode, PaneMode.split);
     expect(
       duoPolishEnabled(
-        layout: null,
-        supported: false,
-        cover: false,
+        layout: layout,
+        innerDisplay: duoInnerDisplay(signal, signal.size),
         regular: true,
-        window: const Size(951, 669),
+        window: signal.size,
       ),
-      false,
+      isFalse,
     );
   });
 
@@ -86,8 +104,8 @@ void main() {
         bottom: 34,
       );
       expect(1200 - insets.horizontal, AppDuo.detailMeasure);
-      expect(insets.left, safe.left + AppDuo.detailMargin);
-      expect(insets.right, greaterThanOrEqualTo(safe.right + DuoTheme.detailTrailing));
+      expect(insets.left, safe.left + AppDuo.paneInset);
+      expect(insets.right, greaterThanOrEqualTo(safe.right + AppDuo.paneInset));
       expect(insets.top, 16);
       expect(insets.bottom, 34);
     }
@@ -117,8 +135,8 @@ void main() {
           closedContentWidth: AppDuo.closedContentWidth,
         ),
       );
-      expect(duoFoldInsets(layout, PaneTouch.journal), EdgeInsets.zero);
-      expect(duoFoldInsets(layout, PaneTouch.detail), EdgeInsets.zero);
+      expect(duoFoldInsets(layout, PaneRole.leading), EdgeInsets.zero);
+      expect(duoFoldInsets(layout, PaneRole.detail), EdgeInsets.zero);
       expect(layout.divider == null, wire == DisplayWire.bookWide);
       final divider = duoDividerRect(layout, signal.padding);
       if (wire == DisplayWire.bookWide) {
@@ -140,29 +158,6 @@ void main() {
     expect(duoWeekMetrics(344), (cell: 44.0, gap: 6.0));
   });
 
-  test('the journal header grows with text and shares its first baseline with detail', () {
-    for (final scale in [1.0, 1.2, 1.3, 1.6, 2.5]) {
-      final metrics = duoHeaderMetrics(
-        minimum: 72,
-        titleLine: 30 * 1.15 * scale,
-        titleSize: 30 * scale,
-        subtitleLine: 13 * 1.3 * scale,
-        detailLine: 28 * 1.15 * scale,
-        detailSize: 28 * scale,
-      );
-      final block = 12 + 30 * 1.15 * scale + 2 + 13 * 1.3 * scale;
-      expect(metrics.header, greaterThanOrEqualTo(block));
-      final journalBaseline =
-          (metrics.header - block) / 2 +
-          12 +
-          30 * 1.15 * scale / 2 +
-          AppDuo.baselineEm * 30 * scale;
-      final detailBaseline =
-          metrics.detailTop + 28 * 1.15 * scale / 2 + AppDuo.baselineEm * 28 * scale;
-      expect(detailBaseline, closeTo(journalBaseline, 0.001));
-    }
-  });
-
   test('week cells grow before accessibility text collapses the split', () {
     for (final scale in [1.0, 1.2, 1.3, 1.6]) {
       final letter = 12 * 1.45 * scale;
@@ -173,51 +168,91 @@ void main() {
     }
   });
 
-  test('split display sheets stay within one pane with or without a fold', () {
+  PaneLayout layoutOf(Map<String, Object?> wire) {
+    final signal = DisplayWire.decode(wire);
+    return paneLayoutFor(
+      PaneInputs(
+        size: signal.size,
+        padding: signal.padding,
+        signal: signal,
+        bodySize: 17,
+        closedContentWidth: AppDuo.closedContentWidth,
+      ),
+    );
+  }
+
+  test('a split sheet takes its source pane and stays off the fold', () {
     for (final wire in [DisplayWire.flatWide, DisplayWire.bookWide]) {
-      final signal = DisplayWire.decode(wire);
-      final layout = paneLayoutFor(
-        PaneInputs(
-          size: signal.size,
-          padding: signal.padding,
-          signal: signal,
-          bodySize: 17,
-          closedContentWidth: AppDuo.closedContentWidth,
-        ),
-      );
-      for (final source in PaneTouch.values) {
-        final region = duoSheetRegion(layout: layout, source: source, window: signal.size);
-        expect(region, source == PaneTouch.journal ? layout.leading.rect : layout.detail.rect);
-        if (layout.fold != null) expect(region.overlaps(layout.fold!.rect), isFalse);
+      final layout = layoutOf(wire);
+      final window = DisplayWire.decode(wire).size;
+      for (final source in PaneRole.values) {
+        final sheet = modalRegions(layout: layout, source: source, window: window).sheet;
+        expect(sheet, source.paneIn(layout).rect);
+        if (layout.fold != null) expect(sheet.overlaps(layout.fold!.rect), isFalse);
       }
     }
   });
 
-  test('day selection fits each cell in both writing directions and disappears off the week', () {
-    final days = List.generate(7, (i) => DateTime(2026, 11, 9 + i));
-    for (final width in [0.0, 100.0, 344.0, 600.0]) {
-      for (final (i, day) in days.indexed) {
-        final left = duoDaySelection(days: days, selected: day, width: width, height: 56)!;
-        final right = duoDaySelection(
-          days: days,
-          selected: day,
-          width: width,
-          height: 56,
-          direction: TextDirection.rtl,
-        )!;
-        expect(
-          left.left,
-          closeTo(i * (duoWeekMetrics(width).cell + duoWeekMetrics(width).gap), 0.001),
-        );
-        expect(left.right, lessThanOrEqualTo(width + 0.001));
-        expect(right.left, closeTo(width - left.right, 0.001));
-        expect(right.width, closeTo(left.width, 0.001));
+  test('a split popup keeps to its source pane inside its safe edges and margins', () {
+    for (final wire in [DisplayWire.flatWide, DisplayWire.bookWide]) {
+      final layout = layoutOf(wire);
+      final window = DisplayWire.decode(wire).size;
+      for (final source in PaneRole.values) {
+        final pane = source.paneIn(layout);
+        final bounds = modalRegions(layout: layout, source: source, window: window).bounds;
+        expect(bounds.left, pane.rect.left + pane.padding.left + AppSpacing.md);
+        expect(bounds.right, pane.rect.right - pane.padding.right - AppSpacing.md);
+        expect(bounds.top, pane.rect.top);
+        expect(bounds.bottom, pane.rect.bottom);
+        expect(bounds.overlaps(layout.fold?.rect ?? layout.divider!), isFalse);
+        expect(bounds.overlaps(layout.sideColumn!.rect), isFalse);
       }
     }
+  });
+
+  test('a wide detail popup is not narrowed to the closed display width', () {
+    final layout = layoutOf(DisplayWire.flatWide);
+    final window = DisplayWire.decode(DisplayWire.flatWide).size;
     expect(
-      duoDaySelection(days: days, selected: DateTime(2026, 11, 16), width: 344, height: 56),
-      isNull,
+      modalRegions(layout: layout, source: PaneRole.detail, window: window).bounds.width,
+      greaterThan(AppDuo.closedContentWidth),
     );
+  });
+
+  test('a split modal without a source keeps popups to the detail side', () {
+    for (final wire in [DisplayWire.flatWide, DisplayWire.bookWide]) {
+      final layout = layoutOf(wire);
+      final window = DisplayWire.decode(wire).size;
+      final regions = modalRegions(layout: layout, source: null, window: window);
+      expect(regions.bounds, layout.modal);
+      expect(regions.sheet, layout.fold == null ? Offset.zero & window : layout.modal);
+      expect(
+        modalRegions(
+          layout: layout,
+          source: PaneRole.leading,
+          window: window,
+        ).bounds.overlaps(layout.detail.rect),
+        isFalse,
+      );
+    }
+  });
+
+  test('phone, cover, tall and unresolved modals keep the existing geometry from any source', () {
+    for (final wire in [
+      DisplayWire.iphone,
+      DisplayWire.cover,
+      DisplayWire.flatTall,
+      DisplayWire.laptop,
+      DisplayWire.unsupported,
+    ]) {
+      final layout = layoutOf(wire);
+      final window = DisplayWire.decode(wire).size;
+      for (final source in [null, ...PaneRole.values]) {
+        final regions = modalRegions(layout: layout, source: source, window: window);
+        expect(regions.bounds, layout.modal);
+        expect(regions.sheet, layout.fold == null ? Offset.zero & window : layout.modal);
+      }
+    }
   });
 
   test('a day pill between two slots sits between their cells at whatever width the strip has', () {
@@ -231,25 +266,6 @@ void main() {
     }
   });
 
-  test('measured title baselines align independently of font ascent and text size', () {
-    for (final scale in [1.0, 1.3, 1.6, 2.5]) {
-      final metrics = duoHeaderMetrics(
-        minimum: 72,
-        titleLine: 35 * scale,
-        titleSize: 30 * scale,
-        subtitleLine: 17 * scale,
-        detailLine: 33 * scale,
-        detailSize: 28 * scale,
-        titleBaseline: 27 * scale,
-        detailBaseline: 24 * scale,
-      );
-      final block = AppSpacing.md + 35 * scale + AppSpacing.xxs + 17 * scale;
-      final journal = (metrics.header - block) / 2 + AppSpacing.md + 27 * scale;
-      expect(metrics.detailTop + 24 * scale, closeTo(journal, 0.001));
-      expect(AppDuo.detailMetaGap, 6);
-    }
-  });
-
   test('the week spring reaches its destination without overshooting or reversing', () {
     const motion = AppMotion();
     var previous = 0.0;
@@ -259,9 +275,8 @@ void main() {
       previous = value;
     }
     expect(previous, 1);
-    expect(motion.duoDay.inMilliseconds, 220);
-    expect(DuoTheme.groupRowHeight, greaterThanOrEqualTo(44));
   });
+
   test('detail motion fades to completion before the rise and stays still under Reduce Motion', () {
     const motion = AppMotion();
     final start = duoDetailVisual(progress: 0, incoming: true, reduce: false, motion: motion);
@@ -316,10 +331,11 @@ void main() {
       recorder: base.recorder,
       modal: base.modal,
     );
-    expect(duoFoldInsets(layout, PaneTouch.journal).right, 37);
-    expect(duoFoldInsets(layout, PaneTouch.detail).left, 19);
+    expect(duoFoldInsets(layout, PaneRole.leading).right, 37);
+    expect(duoFoldInsets(layout, PaneRole.detail).left, 19);
     expect(duoFoldInsets(layout, null), EdgeInsets.zero);
   });
+
   test('the same inner entry keeps its detail identity through selection and display changes', () {
     final first = Uri.parse('/entry/a');
     final selected = Uri.parse('/entry/a?selection=1');

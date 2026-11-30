@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/app_theme.dart';
-import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
 import 'package:opentranscribe/core/utils/pane_geometry.dart';
 import 'package:opentranscribe/view/layouts/recorder/components/recorder_pose.dart';
@@ -121,16 +120,15 @@ void main() {
     });
   }
 
-  test('flat wide centres the instrument and words on equal safe halves', () {
-    final layout = layoutFor(DisplayWire.flatWide);
-    final blocks = blocksFor(layout);
-    expect(blocks[RecorderBlock.header]!.center.dx, 433.5 / 2);
-    expect(blocks[RecorderBlock.wave]!.center.dx, 433.5 / 2);
-    expect(blocks[RecorderBlock.controls]!.center.dx, 433.5 / 2);
-    expect(blocks[RecorderBlock.words]!.center, const Offset(650.25, 317.5));
-    expect(blocks[RecorderBlock.wave]!.width, 353.5);
-    expect(blocks[RecorderBlock.language]!.top, 136);
-    expect(blocks[RecorderBlock.language]!.center.dx, 909);
+  test('the flat wide recorder seats its language menu atop the side column', () {
+    final language = recorderLanguageRect(
+      layoutFor(DisplayWire.flatWide),
+      size: const Size(44, 44),
+      barHeight: 52,
+      direction: TextDirection.ltr,
+    );
+    expect(language.top, 136);
+    expect(language.center.dx, 909);
   });
 
   test('flat recording uses one centered region across both safe halves', () {
@@ -163,34 +161,98 @@ void main() {
     }
   });
 
-  test('the ordinary live composition fits every control above the folded portrait floor', () {
-    final region = centeredRecorderRegion(layoutFor(DisplayWire.laptop));
+  group('the Duo recorder stack', () {
     final recorder = AppTheme.defaultLight.recorder;
-    double line(TextStyle style) => style.fontSize! * AppType.lineHeightOf(style, AppType.body);
-    final content =
-        line(DuoTheme.recorderTimer) +
-        AppSpacing.sm +
-        line(DuoTheme.sheetSubtitle) +
-        AppSpacing.xxl +
-        recorder.waveformHeight +
-        AppSpacing.lg +
-        line(DuoTheme.body) * 4 +
-        AppSpacing.xxxl +
-        recorder.controlSize;
-    expect(content + AppRecorderLayout.verticalInset, lessThanOrEqualTo(region.height));
+    double line(TextStyle style, {double scale = 1}) =>
+        style.fontSize! * scale * AppType.lineHeightOf(style, const TextStyle());
+    Map<RecorderBlock, double> phoneHeights({
+      double continuing = 0,
+      double notice = 0,
+      double scale = 1,
+    }) => {
+      RecorderBlock.header:
+          line(AppType.timer, scale: scale) + AppSpacing.xxs + line(AppType.eyebrow, scale: scale),
+      RecorderBlock.continuing: continuing,
+      RecorderBlock.wave: recorder.waveformHeight,
+      RecorderBlock.words: line(AppType.body, scale: scale) * 4,
+      RecorderBlock.notice: notice,
+      RecorderBlock.controls: recorder.controlSize,
+    };
+    final poses = [
+      ('flat wide', DisplayWire.flatWide),
+      ('book', DisplayWire.bookWide),
+      ('flat tall', DisplayWire.flatTall),
+      ('laptop', DisplayWire.laptop),
+    ];
+
+    double stackHeight(Map<RecorderBlock, double> heights) =>
+        AppRecorderLayout.verticalInset * 2 +
+        centeredRecorderOrder.fold(
+          0.0,
+          (sum, block) => sum + centeredRecorderGap(block) + (heights[block] ?? 0),
+        );
+
+    for (final (name, wire) in poses) {
+      test('$name stacks timer, band, words and controls on one column and centerline', () {
+        final region = centeredRecorderRegion(layoutFor(wire));
+        final column = centeredRecorderColumn(region);
+        expect(column.center.dx, closeTo(region.center.dx, 0.001));
+        expect(column.left, greaterThanOrEqualTo(region.left + AppRecorderLayout.columnInset));
+      });
+
+      test('$name holds the whole live take with its controls inside the fold-free region', () {
+        final layout = layoutFor(wire);
+        final region = centeredRecorderRegion(layout);
+        expect(stackHeight(phoneHeights(continuing: 30)), lessThanOrEqualTo(region.height));
+        final fold = layout.fold?.rect;
+        if (fold != null) expect(region.overlaps(fold), isFalse);
+      });
+
+      test('$name reads at the widest phone recorder width', () {
+        final region = centeredRecorderRegion(layoutFor(wire));
+        expect(centeredRecorderColumn(region).width, AppRecorderLayout.contentWidth);
+      });
+    }
+
+    test('the band sits a phone gap above the words and both groups breathe equally', () {
+      expect(centeredRecorderGap(RecorderBlock.words), AppSpacing.lg);
+      expect(centeredRecorderGap(RecorderBlock.continuing), AppSpacing.xxxl);
+      expect(centeredRecorderGap(RecorderBlock.notice), AppSpacing.xxxl);
+    });
+
+    test('a continuation line and a notice sit flush on the blocks they introduce', () {
+      expect(centeredRecorderGap(RecorderBlock.wave), 0);
+      expect(centeredRecorderGap(RecorderBlock.controls), 0);
+      expect(centeredRecorderGap(RecorderBlock.header), 0);
+    });
+
+    test('a region narrower than a phone keeps the phone recorder insets on both sides', () {
+      const region = Rect.fromLTWH(100, 0, 380, 600);
+      final column = centeredRecorderColumn(region);
+      expect(column.left - region.left, AppRecorderLayout.columnInset);
+      expect(region.right - column.right, AppRecorderLayout.columnInset);
+    });
   });
 
-  test('the reading column fits at the same width before and after unfolding', () {
-    for (final wire in [
-      DisplayWire.bookWide,
-      DisplayWire.flatWide,
-      DisplayWire.laptop,
-      DisplayWire.flatTall,
-    ]) {
-      final region = centeredRecorderRegion(layoutFor(wire));
+  test('the recorder centres on the regular inner display and wherever it spans the display', () {
+    for (final arrangement in RecorderArrangement.values) {
+      expect(recorderCentered(innerDisplay: true, regular: true, arrangement: arrangement), isTrue);
       expect(
-        region.width - AppSpacing.xxxl * 2,
-        greaterThanOrEqualTo(AppRecorderLayout.contentWidth),
+        recorderCentered(innerDisplay: false, regular: true, arrangement: arrangement),
+        arrangement != RecorderArrangement.column,
+      );
+    }
+  });
+
+  test('a phone, the cover and the compact inner display keep the phone recorder', () {
+    for (final (innerDisplay, regular) in [(false, false), (false, true), (true, false)]) {
+      expect(
+        recorderCentered(
+          innerDisplay: innerDisplay,
+          regular: regular,
+          arrangement: RecorderArrangement.column,
+        ),
+        isFalse,
       );
     }
   });
@@ -202,41 +264,6 @@ void main() {
     ]) {
       expect(centeredRecorderRegion(layout), layout.recorder.first);
     }
-  });
-
-  test('book blocks and every control stay on their own side of the reserved fold', () {
-    final layout = layoutFor(DisplayWire.bookWide);
-    final blocks = blocksFor(layout, continuing: 30, notice: 40);
-    final fold = layout.fold!.rect;
-    for (final (block, rect) in blocks.entries.map((e) => (e.key, e.value))) {
-      expect(rect.overlaps(fold), isFalse, reason: block.name);
-    }
-    expect(blocks[RecorderBlock.header]!.right, fold.left - 12);
-    expect(blocks[RecorderBlock.wave]!.right, fold.left - 12 - 40);
-    expect(blocks[RecorderBlock.words]!.left, fold.right + 40);
-    expect(blocks[RecorderBlock.controls]!.bottom, 615);
-  });
-
-  test('flat tall and laptop reserve identical blocks above and below the division', () {
-    final flat = blocksFor(layoutFor(DisplayWire.flatTall), continuing: 30, notice: 40);
-    final layout = layoutFor(DisplayWire.laptop);
-    final laptop = blocksFor(layout, continuing: 30, notice: 40);
-    expect(flat, laptop);
-    final fold = layout.fold!.rect;
-    for (final id in [RecorderBlock.header, RecorderBlock.words, RecorderBlock.language]) {
-      expect(laptop[id]!.bottom, lessThanOrEqualTo(fold.top));
-    }
-    for (final id in [
-      RecorderBlock.continuing,
-      RecorderBlock.wave,
-      RecorderBlock.notice,
-      RecorderBlock.controls,
-    ]) {
-      expect(laptop[id]!.top, greaterThanOrEqualTo(fold.bottom));
-      expect(laptop[id]!.bottom, lessThanOrEqualTo(917));
-    }
-    expect(laptop[RecorderBlock.header]!.top, 82);
-    expect(laptop[RecorderBlock.controls]!.bottom, 897);
   });
 
   test('large text retains the phone column on the inner display', () {
@@ -280,12 +307,11 @@ void main() {
       'insets': DisplayWire.insets(0, 84, 34, 0),
       'regions': [DisplayWire.region('occlusion', 0, 0, 84, 124)],
     });
-    final ltr = blocksFor(layout);
-    final rtl = blocksFor(layout, direction: TextDirection.rtl);
-    expect(ltr[RecorderBlock.language], rtl[RecorderBlock.language]);
-    expect(ltr[RecorderBlock.language]!.center.dx, 42);
-    expect(ltr[RecorderBlock.language]!.top, 136);
-    expect(ltr[RecorderBlock.wave]!.left, 124);
+    Rect language(TextDirection direction) =>
+        recorderLanguageRect(layout, size: const Size(44, 44), barHeight: 52, direction: direction);
+    expect(language(TextDirection.ltr), language(TextDirection.rtl));
+    expect(language(TextDirection.ltr).center.dx, 42);
+    expect(language(TextDirection.ltr).top, 136);
   });
 
   test('a phone language button mirrors within the safe content band', () {

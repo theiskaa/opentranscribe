@@ -7,25 +7,20 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:opentranscribe/core/state/theme_cubit.dart';
-import 'package:opentranscribe/core/utils/duo_layout.dart';
-import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/routes/pane_stack.dart';
 import 'package:opentranscribe/core/routes/routes.dart';
 import 'package:opentranscribe/view/widgets/pane_frame.dart';
-import 'package:opentranscribe/view/widgets/pane_glide.dart';
 import 'package:opentranscribe/core/theming/app_motion.dart';
+import 'package:opentranscribe/core/theming/screen_colors.dart';
 
 Duration panePageDuration({
   required PaneMode mode,
-  required bool fromProvisional,
   required AppMotion motion,
   bool inner = false,
   bool reduce = false,
 }) => mode == PaneMode.single
     ? motion.routeSlide
-    : fromProvisional
-    ? Duration.zero
     : inner
     ? (reduce ? motion.duoDetailReduced : motion.duoDetailFade)
     : motion.crossfade;
@@ -34,20 +29,27 @@ Duration panePageDuration({
 class PanePage<T> extends Page<T> {
   const PanePage({
     required this.child,
-    this.fromProvisional = false,
+    this.ground = settingsGround,
     super.key,
     super.name,
     super.arguments,
   });
 
   final Widget child;
-  final bool fromProvisional;
+
+  /// The page's own background, which its pane shows wherever a glide leaves
+  /// the page short of the frame.
+  final Color Function(ScreenColors screens) ground;
+
+  static Color settingsGround(ScreenColors screens) => screens.settings;
+
+  static Color entryGround(ScreenColors screens) => screens.entryDetail;
 
   // The route's duration getters have no context, so the motion is read here,
   // where there is one, and captured for the route's life.
   @override
   Route<T> createRoute(BuildContext context) =>
-      _PanePageRoute<T>(this, context.motionNow, PaneLayoutScope.of(context));
+      _PanePageRoute<T>(this, context.motionNow, PaneLayoutScope.peekTracker(context)!);
 }
 
 bool popPaneSelection(NavigatorState navigator) {
@@ -66,14 +68,12 @@ bool popPaneSelection(NavigatorState navigator) {
 class _PanePageRoute<T> extends PageRoute<T> {
   _PanePageRoute(PanePage<T> page, this._motion, this._panes)
     : _mode = _panes.layout.mode,
-      _fromProvisional = page.fromProvisional,
       super(settings: page) {
     _panes.addListener(_layoutChanged);
   }
 
-  final PaneTouchTracker _panes;
+  final PaneTracker _panes;
   PaneMode _mode;
-  final bool _fromProvisional;
   bool _instantPop = false;
 
   bool get _split => _mode == PaneMode.split;
@@ -132,15 +132,8 @@ class _PanePageRoute<T> extends PageRoute<T> {
   @override
   Duration get transitionDuration => panePageDuration(
     mode: _mode,
-    fromProvisional: _fromProvisional,
     motion: _motion,
-    inner: duoPolishEnabled(
-      layout: _panes.layout,
-      supported: _panes.supported,
-      cover: _panes.cover,
-      regular: _panes.regular,
-      window: _panes.media.size,
-    ),
+    inner: _panes.duoPolish,
     reduce: _panes.media.disableAnimations,
   );
 
@@ -180,20 +173,20 @@ class _PanePageRoute<T> extends PageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final panes = PaneLayoutScope.of(context);
+    final panes = PaneLayoutScope.trackerOf(context, PaneAspect.layout);
     final split = panes.layout.mode == PaneMode.split;
     final still = (context.reduceMotion || split) && !popGestureInProgress;
     final edge = context.read<ThemeCubit>().state.resolved.navigation.edgeShadow;
     return Stack(
       children: [
         PaneFrame(
-          pane: PaneGlide.layoutOf(context).detail,
           detailRoot: _detailRoot,
           journalSelection: _journalSelection,
-          touch: PaneTouch.detail,
+          role: PaneRole.detail,
+          ground: (settings as PanePage<T>).ground(context.theme.screens),
           child: FadeTransition(
             opacity: still
-                ? (duoInnerOf(context)
+                ? (_panes.duoPolish
                       ? animation.drive(CurveTween(curve: _motion.duoDetailCurve))
                       : animation)
                 : const AlwaysStoppedAnimation(1.0),

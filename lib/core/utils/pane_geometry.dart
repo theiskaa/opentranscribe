@@ -57,8 +57,8 @@ const _sizeSlack = 0.5;
 /// Splits only on a supported display, with a regular, wider than tall
 /// window that holds two closed-width columns, and never at large text. An
 /// unsupported signal, or one still describing a window of another size, is
-/// always today's single column with the window's insets, so a phone without
-/// reserved regions sees no change and a fold never lays out on stale regions.
+/// always one column with the window's insets, so a phone without reserved
+/// regions lays out as a phone and a fold never lays out on stale regions.
 PaneLayout paneLayoutFor(PaneInputs inputs) {
   final size = inputs.size;
   final padding = inputs.padding;

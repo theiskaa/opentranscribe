@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import 'package:opentranscribe/core/theming/app_dimens.dart';
+
 /// A UIKit size class.
 enum SizeClass { compact, regular, unspecified }
 
@@ -68,8 +70,8 @@ final class ReservedRegion {
 
 /// What the display reserves around the window, as the native monitor last
 /// settled it. Below iOS 27.1 it is not [supported]; when anything about the
-/// answer is in doubt it is [unsupported]. Either way the layout is today's
-/// single column.
+/// answer is in doubt it is [unsupported]. Either way the layout is a single
+/// column.
 @immutable
 final class DisplaySignal {
   const DisplaySignal({
@@ -81,9 +83,14 @@ final class DisplaySignal {
     this.barSide = BarSide.none,
     this.regions = const [],
     this.reduceTransparency = false,
+    this.pending = false,
   });
 
   static const unsupported = DisplaySignal(supported: false);
+
+  /// A display that will report regions has not settled its first reading:
+  /// laid out as [unsupported], but not yet the answer a launch waits for.
+  static const unknown = DisplaySignal(supported: false, pending: true);
 
   /// Whether the OS reports regions and the bar edge at all (iOS 27.1 and later).
   final bool supported;
@@ -104,6 +111,9 @@ final class DisplaySignal {
 
   /// dart:ui carries no flag for it, so the monitor reports it.
   final bool reduceTransparency;
+
+  /// Whether this is [unknown].
+  final bool pending;
 
   /// The active division, the fold that is reserving space now, or null.
   ReservedRegion? get activeDivision {
@@ -127,7 +137,9 @@ final class DisplaySignal {
   static DisplaySignal? fromWire(Object? wire) {
     if (wire is! Map) return null;
     final supported = wire['supported'];
-    if (supported is! bool) return null;
+    final pending = wire['pending'] ?? false;
+    if (supported is! bool || pending is! bool) return null;
+    if (pending) return unknown;
     final width = wire['width'] == null && !supported ? 0.0 : _length(wire['width']);
     final height = wire['height'] == null && !supported ? 0.0 : _length(wire['height']);
     final padding = _insets(wire['insets'], required: supported);
@@ -212,7 +224,8 @@ final class DisplaySignal {
       other.fullScreen == fullScreen &&
       other.barSide == barSide &&
       listEquals(other.regions, regions) &&
-      other.reduceTransparency == reduceTransparency;
+      other.reduceTransparency == reduceTransparency &&
+      other.pending == pending;
 
   @override
   int get hashCode => Object.hash(
@@ -224,13 +237,38 @@ final class DisplaySignal {
     barSide,
     Object.hashAll(regions),
     reduceTransparency,
+    pending,
   );
 
   @override
   String toString() =>
       'DisplaySignal(supported: $supported, size: $size, horizontal: ${horizontal.name}, '
       'padding: $padding, fullScreen: $fullScreen, barSide: ${barSide.name}, '
-      'regions: $regions, reduceTransparency: $reduceTransparency)';
+      'regions: $regions, reduceTransparency: $reduceTransparency, pending: $pending)';
+}
+
+/// The content width [signal] shows when it is the closed device's window,
+/// within [AppDuo.closedContentWidthMin] and [AppDuo.closedContentWidthMax];
+/// null for any other window. Only a full-screen compact window with its
+/// bar at the side and no fold counts: a Split View half or a Slide Over
+/// window on the open device is compact too.
+double? closedContentWidthOf(DisplaySignal signal) {
+  if (!signal.supported ||
+      !signal.fullScreen ||
+      signal.horizontal != SizeClass.compact ||
+      signal.division != null) {
+    return null;
+  }
+  final barInset = switch (signal.barSide) {
+    BarSide.left => signal.padding.left,
+    BarSide.right => signal.padding.right,
+    BarSide.none => 0.0,
+  };
+  if (barInset <= 0) return null;
+  return (signal.size.width - signal.padding.horizontal).clamp(
+    AppDuo.closedContentWidthMin,
+    AppDuo.closedContentWidthMax,
+  );
 }
 
 /// A finite, non-negative length; null when [value] is anything else.

@@ -11,7 +11,6 @@ import 'package:opentranscribe/view/widgets/app_scaffold.dart';
 import 'package:opentranscribe/view/widgets/touchable.dart';
 import 'package:opentranscribe/view/widgets/pane_frame.dart';
 import 'package:opentranscribe/view/widgets/side_column.dart';
-import 'package:opentranscribe/core/models/pane_layout.dart';
 
 /// The floating action disc: home's record button and the entry screen's edit
 /// exit wear the same one. On iOS 26 it is the native Liquid Glass circle so
@@ -116,38 +115,28 @@ class GlassFabPosition extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final panes = PaneLayoutScope.maybeOf(context);
+    final panes = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout);
     final scope = PaneScope.maybeOf(context);
-    if (home && panes != null && journalColumnEnabled(panes.layout)) {
+    final column = panes?.layout.sideColumn;
+    if (home && column != null) {
       final rect = journalRecordSlot(
-        panes.layout.sideColumn!,
+        column,
         size: duoInnerOf(context) ? AppDuo.barItem : AppSizes.fab,
       );
       return Positioned.fromRect(
-        rect: rect.shift(-(scope?.pane.rect.topLeft ?? Offset.zero)),
+        rect: toPaneLocal(rect, scope),
         child: Offstage(
           offstage: rect.isEmpty,
           child: Semantics(container: true, sortKey: const OrdinalSortKey(2), child: child),
         ),
       );
     }
-    final column =
-        (panes?.layout.mode == PaneMode.split ||
-                (panes != null && journalColumnEnabled(panes.layout))) &&
-            (home || scope?.pane.barToSideColumn == true)
-        ? panes?.layout.sideColumn
-        : null;
-    if (column != null && column.lowerSlot.height - keyboard - AppSpacing.xl >= GlassFab.size) {
-      var slot = column.lowerSlot;
-      slot = Rect.fromLTRB(
-        slot.left,
-        slot.top,
-        slot.right,
-        (slot.bottom - keyboard - AppSpacing.xl).clamp(slot.top, slot.bottom),
-      );
-      final rect = sideColumnSlots(slot, const [Size.square(GlassFab.size)], bottom: true).single;
+    final seat = column != null && scope?.pane.barToSideColumn == true
+        ? journalRecordSlot(column, keyboard: keyboard)
+        : Rect.zero;
+    if (!seat.isEmpty) {
       return Positioned.fromRect(
-        rect: rect.shift(-(scope?.pane.rect.topLeft ?? Offset.zero)),
+        rect: toPaneLocal(seat, scope),
         child: Semantics(container: true, sortKey: const OrdinalSortKey(2), child: child),
       );
     }

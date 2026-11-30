@@ -43,6 +43,10 @@ const double _kDiscLeftInset = (_kActionWidth + _kBadgeSize) / 2;
 /// holds still while the row keeps sliding, opening the gap to fully-open.
 const double _kRestOpen = _kDiscLeftInset / _kActionWidth;
 
+/// The reveal a row mounts with: open when it holds the shared [openId], so a
+/// list remounted under it keeps the row as it was left.
+double revealAtMount({required String? openId, required String id}) => openId == id ? 1 : 0;
+
 /// Swipe-to-reveal delete for one row. A leftward drag reveals a trailing
 /// destructive disc you tap to remove the row's subject; carrying the SAME
 /// drag onward stretches the disc into a pill and, released past
@@ -148,6 +152,9 @@ class _DeleteSwipeState extends State<DeleteSwipe> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    final reveal = revealAtMount(openId: widget.openId.value, id: widget.id);
+    _reveal.value = reveal;
+    _disc.value = reveal;
     widget.openId.addListener(_onOpenIdChanged);
   }
 

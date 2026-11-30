@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 /// How far a day may fall back below the reading line before it gives the
@@ -54,6 +55,23 @@ DateTime? viewedDayAt(
   return arrived;
 }
 
+/// Where [box] starts in its scroll view's content, read from its sliver's
+/// layout rather than from paint: a sliver group places every child past the
+/// viewport at its end, so painted positions there all collapse to one.
+double? scrollStartOf(RenderBox box) {
+  var start = 0.0;
+  RenderObject child = box;
+  for (var parent = box.parent; parent != null; parent = child.parent) {
+    if (parent is RenderSliver) {
+      final offset = parent.childScrollOffset(child);
+      return offset == null ? null : parent.constraints.precedingScrollExtent + offset + start;
+    }
+    if (child.parentData case final BoxParentData data) start += data.offset.dy;
+    child = parent;
+  }
+  return null;
+}
+
 /// Owns the geometry bookkeeping behind the bar's section title: one key per
 /// day splitter LABEL, their accumulated scroll-space starts, and the
 /// [viewedDay] the bar renders. It depends on the list materializing EVERY
@@ -66,9 +84,6 @@ class SectionTracker {
   /// Keys the list attaches to its splitters; owned here so they survive
   /// list rebuilds.
   final Map<DateTime, GlobalKey> splitterKeys = {};
-
-  /// The list's own key, the coordinate space starts are measured in.
-  final GlobalKey listKey = GlobalKey();
 
   final Map<DateTime, double> _starts = {};
 
@@ -104,6 +119,9 @@ class SectionTracker {
   /// the reading line for the oldest day to be reachable at all.
   double? get lastStart => _sorted.isEmpty ? null : _sorted.last.$1;
 
+  /// Every known label start, sorted ascending.
+  List<(double, DateTime)> get starts => _sorted;
+
   /// Recomputes [viewedDay] for the scroll's current offset, against the
   /// starts as of the last measure: the per-event scroll path walks no
   /// geometry.
@@ -117,7 +135,7 @@ class SectionTracker {
   /// flight) pass no line.
   void remeasure(ScrollController scroll, {double? line}) {
     if (!scroll.hasClients) return;
-    _upsertStarts(scroll.offset);
+    measure();
     if (line != null) track(scroll, line: line);
   }
 
@@ -133,14 +151,13 @@ class SectionTracker {
 
   /// Refreshes the start of every splitter that currently HAS geometry (the
   /// materialized ones near the viewport); the rest keep their last known
-  /// value until they come near again.
-  void _upsertStarts(double offset) {
-    final area = listKey.currentContext?.findRenderObject();
-    if (area is! RenderBox) return;
+  /// value until they come near again. Safe inside the list's own layout.
+  void measure() {
     for (final MapEntry(key: day, value: key) in splitterKeys.entries) {
       final box = key.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached) continue;
-      _starts[day] = box.localToGlobal(Offset.zero, ancestor: area).dy + offset;
+      final start = scrollStartOf(box);
+      if (start != null) _starts[day] = start;
     }
     _resort();
   }

@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/services.dart' show TextCapitalization, TextInputAction;
 import 'package:flutter/widgets.dart';
-import 'package:opentranscribe/core/utils/duo_layout.dart';
+import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:opentranscribe/view/widgets/duo_detail_swap.dart';
@@ -59,27 +59,20 @@ import 'package:opentranscribe/view/widgets/selectable_prose.dart';
 import 'package:opentranscribe/view/widgets/pane_frame.dart';
 import 'package:opentranscribe/view/widgets/side_column.dart';
 
-class RoutedEntryDetail extends StatefulWidget {
-  const RoutedEntryDetail({required this.entryId, required this.routeKey, super.key});
+/// The entry route's page: [EntryDetailScreen] under the Duo's swap from one
+/// entry to the next ([DuoDetailSwap]).
+class EntryDetailPage extends StatelessWidget {
+  const EntryDetailPage({required this.entryId, required this.location, super.key});
 
   final String entryId;
-  final LocalKey routeKey;
+  final Uri location;
 
   @override
-  State<RoutedEntryDetail> createState() => _RoutedEntryDetailState();
-}
-
-class _RoutedEntryDetailState extends State<RoutedEntryDetail> {
-  Key? _detailKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final panes = PaneLayoutScope.of(context);
-    _detailKey ??= panes.journalSelectionKey == widget.routeKey
-        ? panes.takeProvisionalKey(widget.entryId) ?? ValueKey(widget.entryId)
-        : ValueKey(widget.entryId);
-    return EntryDetailScreen(key: _detailKey, entryId: widget.entryId);
-  }
+  Widget build(BuildContext context) => DuoDetailSwap(
+    entryId: entryId,
+    location: location,
+    child: EntryDetailScreen(key: ValueKey(entryId), entryId: entryId),
+  );
 }
 
 /// One entry as a document: its title, when it was made, the recording drawn as
@@ -198,6 +191,10 @@ class _DetailViewState extends State<_DetailView> {
     // Captured here because dispose() must not look the cubits up via context.
     _player = context.read<PlayerCubit>();
     _entries = context.read<EntriesCubit>();
+    // A Duo detail another selection has replaced falls silent.
+    if (duoInnerOf(context) && !DuoDetailSelection.isActive(context, widget.entryId)) {
+      _detachPlayer();
+    }
   }
 
   @override
@@ -581,12 +578,9 @@ class _DetailViewState extends State<_DetailView> {
     final theme = context.theme;
     final l10n = AppLocalizations.of(context)!;
     final inner = duoInnerOf(context);
-    final activeDetail = DuoDetailSelection.isActive(context, widget.entryId);
-    if (inner && !activeDetail) _detachPlayer();
-    final panes = PaneLayoutScope.maybeOf(context);
-    final foldInsets = inner && panes != null
-        ? duoFoldInsets(panes.layout, PaneScope.maybeOf(context)?.touch)
-        : EdgeInsets.zero;
+    final split =
+        PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split;
+    final foldInsets = inner ? duoFoldInsetsOf(context) : EdgeInsets.zero;
     _route = ModalRoute.of(context);
     final current = ModalRoute.isCurrentOf(context) ?? true;
 
@@ -737,10 +731,9 @@ class _DetailViewState extends State<_DetailView> {
                           // pad; without this no drag exists for the dismiss to hear.
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: inner
-                              ? duoDetailInsets(
-                                  width: MediaQuery.sizeOf(context).width + sides.horizontal,
-                                  safe: MediaQuery.paddingOf(context) + sides,
-                                  fold: foldInsets,
+                              ? duoDetailInsetsOf(
+                                  context,
+                                  sides: sides,
                                   top: documentTop - topInset,
                                   bottom: keyboard + restingBottom,
                                 )
@@ -805,9 +798,7 @@ class _DetailViewState extends State<_DetailView> {
                                               key: ValueKey(entry.audioPath),
                                               entry: entry,
                                             ),
-                                            SizedBox(
-                                              height: inner ? AppSpacing.md : AppSpacing.xxl,
-                                            ),
+                                            const SizedBox(height: AppSpacing.xxl),
                                           ],
                                         ),
                                 ),
@@ -817,7 +808,6 @@ class _DetailViewState extends State<_DetailView> {
                               // commit; this widget only hands the words over. Fenced
                               // out of the reading region, whose long-press must not
                               // contest the field's own gestures.
-
                               if (_editing)
                                 SelectionContainer.disabled(
                                   child: EditableProse(
@@ -986,8 +976,14 @@ class _DetailViewState extends State<_DetailView> {
                     relatedId: state.error?.relatedId,
                     showCta: showCta,
                     busy: state.busyId == entry.id,
-                    onOpenRelated: (id) =>
-                        context.pushNamed(Routes.entryName, pathParameters: {'id': id}),
+                    // In split the related entry takes the detail pane like a
+                    // journal row; a phone stacks it over this one.
+                    onOpenRelated: (id) => split
+                        ? Deps.i.router.selectHomeDetail(
+                            Routes.entryName,
+                            pathParameters: {'id': id},
+                          )
+                        : context.pushNamed(Routes.entryName, pathParameters: {'id': id}),
                     // Through the screen's one door, so a dock action gets the
                     // same selection drop and live-edit guard as the menu rows.
                     onTranscribe: () => _startRetranscribe(context.read<EntriesCubit>(), entry),
@@ -1012,7 +1008,10 @@ EntryHintPlacement? _entryHintOf(
   final theme = context.theme;
   ({Rect menuSlot, Size callout, double caretSize})? column;
   if (verticalBar) {
-    final sideColumn = PaneLayoutScope.maybeOf(context)?.layout.sideColumn;
+    final sideColumn = PaneLayoutScope.maybeTrackerOf(
+      context,
+      PaneAspect.layout,
+    )?.layout.sideColumn;
     if (sideColumn == null) return null;
     final slots = columnBarSlots(sideColumn, AppTopBar.showsBackOf(context) ? 2 : 1);
     final menuSlot = slots.overflow ?? slots.visible.lastOrNull;

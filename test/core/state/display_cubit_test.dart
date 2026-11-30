@@ -85,27 +85,6 @@ void main() {
     await monitor.dispose();
   });
 
-  test('only the closed device full screen counts as the closed window', () {
-    double? widthOf(Map<String, Object?> wire) =>
-        DisplayCubit.closedContentWidthOf(DisplayWire.decode(wire));
-
-    expect(widthOf(DisplayWire.cover), 382);
-    expect(widthOf(DisplayWire.iphone), isNull);
-    expect(widthOf(DisplayWire.flatWide), isNull);
-    expect(widthOf(DisplayWire.flatTall), isNull);
-    expect(widthOf(DisplayWire.unsupported), isNull);
-    expect(widthOf({...DisplayWire.cover, 'insets': DisplayWire.insets(0, 0, 34, 0)}), isNull);
-  });
-
-  test('a cover reading far from the device is pulled back into the sane band', () {
-    double? widthOf(double width) => DisplayCubit.closedContentWidthOf(
-      DisplayWire.decode({...DisplayWire.cover, 'width': width}),
-    );
-
-    expect(widthOf(1000), AppDuo.closedContentWidthMax);
-    expect(widthOf(200), AppDuo.closedContentWidthMin);
-  });
-
   test('Split View halves and Slide Over on the open device leave the memory alone', () async {
     final monitor = channels.monitor();
     final cubit = DisplayCubit(monitor: monitor);
@@ -151,15 +130,6 @@ void main() {
 
     await cubit.close();
     await monitor.dispose();
-  });
-
-  test('a full-screen compact window holding a division is not the closed device', () {
-    final folded = {
-      ...DisplayWire.cover,
-      'regions': [DisplayWire.region('division', 200, 0, 40, 678, active: false)],
-    };
-
-    expect(DisplayCubit.closedContentWidthOf(DisplayWire.decode(folded)), isNull);
   });
 
   test('a broken monitor leaves the cubit unsupported', () async {

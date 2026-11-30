@@ -10,6 +10,8 @@ class PaneObserver extends NavigatorObserver with ChangeNotifier {
   OverlayEntry? _chrome;
   bool _scheduled = false;
   bool _chromeInserted = false;
+  bool _rearranged = false;
+  OverlayEntry? _chromeBelow;
 
   bool get selectionOnTop => _top?.settings is PanePage;
 
@@ -48,12 +50,13 @@ class PaneObserver extends NavigatorObserver with ChangeNotifier {
 
   void attachChrome(OverlayEntry entry) {
     _chrome = entry;
-    _scheduleChrome();
+    _scheduleChrome(rearranged: true);
   }
 
   void detachChrome() {
     if (_chromeInserted) _chrome?.remove();
     _chromeInserted = false;
+    _chromeBelow = null;
     _chrome = null;
   }
 
@@ -63,15 +66,17 @@ class PaneObserver extends NavigatorObserver with ChangeNotifier {
     if (route is TransitionRoute<dynamic>) {
       // Navigator rearranges its entries at both ends of a transition,
       // so the persistent chrome must keep its seat through both passes.
-      route.animation?.addStatusListener((_) => _scheduleChrome());
+      route.animation?.addStatusListener(
+        (status) => _scheduleChrome(rearranged: status == AnimationStatus.dismissed),
+      );
       route.completed.then((_) {
         _routes.remove(route);
         _bottomSlotOwners.removeWhere((_, ownedRoute) => ownedRoute == route);
         notifyListeners();
-        _scheduleChrome();
+        _scheduleChrome(rearranged: true);
       });
     }
-    _scheduleChrome();
+    _scheduleChrome(rearranged: true);
   }
 
   @override
@@ -84,24 +89,27 @@ class PaneObserver extends NavigatorObserver with ChangeNotifier {
       _routes.remove(newRoute);
       _routes.insert(index.clamp(0, _routes.length), newRoute);
     }
-    _scheduleChrome();
+    _scheduleChrome(rearranged: true);
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _routes.remove(route);
     _bottomSlotOwners.removeWhere((_, ownedRoute) => ownedRoute == route);
-    _scheduleChrome();
+    _scheduleChrome(rearranged: true);
   }
 
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     _top = topRoute;
     notifyListeners();
-    _scheduleChrome();
+    _scheduleChrome(rearranged: true);
   }
 
-  void _scheduleChrome() {
+  /// [rearranged] marks a change after which Navigator may have moved the
+  /// chrome to the top of the overlay: a push, a removal, or a finished pop.
+  void _scheduleChrome({required bool rearranged}) {
+    _rearranged |= rearranged;
     if (_scheduled || _chrome == null) return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -110,15 +118,34 @@ class PaneObserver extends NavigatorObserver with ChangeNotifier {
       final overlay = navigator?.overlay;
       if (chrome == null || overlay == null) return;
       final below = _chromeAnchor;
+      final reseat = chromeNeedsSeat(
+        inserted: _chromeInserted,
+        rearranged: _rearranged,
+        below: below,
+        previous: _chromeBelow,
+      );
+      _rearranged = false;
+      if (!reseat) return;
       // Route completion follows overlay removal, so the observer's route list
       // can still contain removed entries. Only Navigator may insert those.
       if (_chromeInserted) chrome.remove();
       overlay.insert(chrome, below: below);
       _chromeInserted = true;
+      _chromeBelow = below;
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 }
+
+/// Whether the persistent chrome must be taken out and put back: it is not in
+/// the overlay yet, Navigator may have moved it, or the entry it sits below
+/// changed. An animation step alone leaves it where it is.
+bool chromeNeedsSeat({
+  required bool inserted,
+  required bool rearranged,
+  required Object? below,
+  required Object? previous,
+}) => !inserted || rearranged || below != previous;
 
 T? paneChromeAnchor<T>(
   Iterable<({bool coversChrome, bool active, AnimationStatus? transition, Iterable<T> entries})>

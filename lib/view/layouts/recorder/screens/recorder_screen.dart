@@ -5,14 +5,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:opentranscribe/core/state/entries_cubit.dart';
-import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/core/state/home_cubit.dart';
 import 'package:opentranscribe/core/state/recorder_cubit.dart';
 import 'package:opentranscribe/core/state/settings_cubit.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/app_icons.dart';
-import 'package:opentranscribe/core/theming/app_motion.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
 import 'package:opentranscribe/core/utils/haptics.dart';
 import 'package:opentranscribe/core/utils/url.dart';
@@ -29,7 +27,7 @@ import 'package:opentranscribe/view/widgets/formatting.dart';
 import 'package:opentranscribe/view/widgets/glass_icon_button.dart';
 import 'package:opentranscribe/view/widgets/language_menu_button.dart';
 import 'package:opentranscribe/view/widgets/pane_frame.dart';
-import 'package:opentranscribe/view/widgets/duo_style.dart';
+import 'package:opentranscribe/view/widgets/pane_glide.dart';
 import 'package:opentranscribe/view/widgets/rolling_text.dart';
 import 'package:opentranscribe/view/widgets/safe_sides.dart';
 
@@ -181,23 +179,21 @@ class _RecorderScreenState extends State<RecorderScreen> {
           final restarting = state.status == RecorderStatus.restarting;
           final denied = state.error == RecorderError.permissionDenied;
           if (denied) return _RecorderDenied(onClose: () => _close(keepSilence: false));
-          final centered = duoRecorderOf(context);
+          final centered = recorderCenteredOf(context);
           final stateLabel = state.isPaused
               ? l10n.recordStatePaused
               : (state.live ? l10n.recordStateRecording : null);
           return RecorderPose(
             centered: centered,
             header: centered
-                ? Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _Timer(paused: state.isPaused, prominent: true),
-                        const SizedBox(height: AppSpacing.sm),
-                        _StateLine(label: stateLabel, prominent: true),
-                      ],
-                    ),
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _Timer(paused: state.isPaused),
+                      // The top bar's gap between its title and subtitle.
+                      const SizedBox(height: AppSpacing.xxs),
+                      _StateLine(label: stateLabel),
+                    ],
                   )
                 : AppTopBar(
                     centerTitle: true,
@@ -217,7 +213,11 @@ class _RecorderScreenState extends State<RecorderScreen> {
             ),
             words: const _LiveText(),
             notice: AnimatedSize(
-              duration: context.reduceMotion ? AppMotion.instant : theme.motion.expand,
+              duration: glideSizeDuration(
+                reduce: context.reduceMotion,
+                moving: PaneGlide.movingOf(context),
+                duration: theme.motion.expand,
+              ),
               curve: Curves.easeOutCubic,
               alignment: Alignment.topCenter,
               child: AppNotice(
@@ -268,14 +268,14 @@ class _RecorderDenied extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tracker = PaneLayoutScope.of(context);
+    final tracker = PaneLayoutScope.trackerOf(context);
     final pane = recorderPermissionPane(tracker.layout);
     return Stack(
       children: [
         Positioned.fromRect(
           rect: pane.rect,
           child: MediaQuery(
-            data: paneMediaData(tracker.media, pane),
+            data: paneMediaData(windowMediaOf(context, tracker), pane),
             child: _PermissionContent(onClose: onClose),
           ),
         ),
@@ -329,10 +329,9 @@ class _PermissionContent extends StatelessWidget {
 /// to zero. Paused, it dims: a clock that merely stopped is indistinguishable
 /// from one that hung.
 class _Timer extends StatefulWidget {
-  const _Timer({required this.paused, this.prominent = false});
+  const _Timer({required this.paused});
 
   final bool paused;
-  final bool prominent;
 
   @override
   State<_Timer> createState() => _TimerState();
@@ -365,9 +364,7 @@ class _TimerState extends State<_Timer> {
               fit: BoxFit.scaleDown,
               child: RollingText(
                 text: text,
-                style: (widget.prominent ? DuoTheme.recorderTimer : AppType.timer).copyWith(
-                  color: theme.recorder.timerColor,
-                ),
+                style: AppType.timer.copyWith(color: theme.recorder.timerColor),
                 direction: _direction,
               ),
             ),
@@ -383,18 +380,16 @@ class _TimerState extends State<_Timer> {
 /// before it is; its line is reserved either way, so nothing jumps when the
 /// word arrives.
 class _StateLine extends StatelessWidget {
-  const _StateLine({required this.label, this.prominent = false});
+  const _StateLine({required this.label});
 
   final String? label;
-  final bool prominent;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
     // The eyebrow's line as Text sets it, reserved whether or not a word is in it.
-    final style = prominent ? DuoTheme.sheetSubtitle : AppType.eyebrow;
-    final lineHeight = AppType.lineHeightOf(style, DefaultTextStyle.of(context).style);
-    final height = MediaQuery.textScalerOf(context).scale(style.fontSize!) * lineHeight;
+    final lineHeight = AppType.lineHeightOf(AppType.eyebrow, DefaultTextStyle.of(context).style);
+    final height = MediaQuery.textScalerOf(context).scale(AppType.eyebrow.fontSize!) * lineHeight;
     return SizedBox(
       height: height,
       child: AnimatedSwitcher(
@@ -402,9 +397,9 @@ class _StateLine extends StatelessWidget {
         child: label == null
             ? const SizedBox.shrink()
             : Text(
-                prominent ? label! : label!.toUpperCase(),
+                label!.toUpperCase(),
                 key: ValueKey(label),
-                style: style.copyWith(color: theme.textSecondary),
+                style: AppType.eyebrow.copyWith(color: theme.textSecondary),
               ),
       ),
     );
@@ -434,7 +429,11 @@ class _LiveText extends StatelessWidget {
             // The seat grows before the words fade in, so the caption never
             // shoves the centered transcript block in one frame.
             return AnimatedSize(
-              duration: reduce ? AppMotion.instant : motion.expand,
+              duration: glideSizeDuration(
+                reduce: reduce,
+                moving: PaneGlide.movingOf(context),
+                duration: motion.expand,
+              ),
               curve: Curves.easeOutCubic,
               alignment: Alignment.topCenter,
               child: AnimatedSwitcher(

@@ -24,37 +24,37 @@ void main() {
     expect(collapse(opened).popSelection, isFalse);
   });
 
-  test('touching only the journal returns to the journal', () {
-    expect(collapse(opened.touch(PaneTouch.journal)).popSelection, isTrue);
+  test('touching only the leading pane returns to the journal', () {
+    expect(collapse(opened.touch(PaneRole.leading)).popSelection, isTrue);
   });
 
-  test('touching the detail at any time keeps it even after touching the journal', () {
-    final read = opened.touch(PaneTouch.detail).touch(PaneTouch.journal);
+  test('touching the detail at any time keeps it even after touching the leading pane', () {
+    final read = opened.touch(PaneRole.detail).touch(PaneRole.leading);
     expect(collapse(read).popSelection, isFalse);
   });
 
-  test('touching the detail after the journal keeps it', () {
-    final read = opened.touch(PaneTouch.journal).touch(PaneTouch.detail);
+  test('touching the detail after the leading pane keeps it', () {
+    final read = opened.touch(PaneRole.leading).touch(PaneRole.detail);
     expect(collapse(read).popSelection, isFalse);
   });
 
   test('a stale single frame neither pops nor consumes a settled collapse', () {
-    final journal = opened.touch(PaneTouch.journal);
-    final stale = collapse(journal, settled: false);
+    final leading = opened.touch(PaneRole.leading);
+    final stale = collapse(leading, settled: false);
     expect(stale.popSelection, isFalse);
     expect(stale.stack.settledMode, PaneMode.split);
     expect(collapse(stale.stack).popSelection, isTrue);
   });
 
   test('a settled collapse is consumed exactly once', () {
-    final first = collapse(opened.touch(PaneTouch.journal));
+    final first = collapse(opened.touch(PaneRole.leading));
     expect(first.popSelection, isTrue);
     expect(collapse(first.stack.consumeCollapse()).popSelection, isFalse);
   });
 
   test('a dialog defers a collapse until the selection is on top', () {
-    final journal = opened.touch(PaneTouch.journal);
-    final blocked = collapse(journal, selectionOnTop: false);
+    final leading = opened.touch(PaneRole.leading);
+    final blocked = collapse(leading, selectionOnTop: false);
     expect(blocked.popSelection, isFalse);
     expect(blocked.stack.settledMode, PaneMode.split);
     final ready = collapse(blocked.stack);
@@ -63,14 +63,14 @@ void main() {
   });
 
   test('an unperformed pop does not consume the collapse decision', () {
-    final first = collapse(opened.touch(PaneTouch.journal));
+    final first = collapse(opened.touch(PaneRole.leading));
     final blocked = collapse(first.stack, selectionOnTop: false);
     expect(blocked.popSelection, isFalse);
     expect(collapse(blocked.stack).popSelection, isTrue);
   });
 
   test('reopening while a dialog blocks a collapse cancels the pending pop', () {
-    final blocked = collapse(opened.touch(PaneTouch.journal), selectionOnTop: false);
+    final blocked = collapse(opened.touch(PaneRole.leading), selectionOnTop: false);
     final wide = blocked.stack.layout(
       mode: PaneMode.split,
       settled: true,
@@ -83,30 +83,30 @@ void main() {
   });
 
   test('replacing a selection clears the previous selection touches', () {
-    final next = opened.touch(PaneTouch.journal).select('entry/b');
+    final next = opened.touch(PaneRole.leading).select('entry/b');
     expect(next.selection, 'entry/b');
     expect(collapse(next).popSelection, isFalse);
   });
 
   test('updating the same selection retains its touches', () {
-    final same = opened.touch(PaneTouch.journal).select('entry/a');
+    final same = opened.touch(PaneRole.leading).select('entry/a');
     expect(collapse(same).popSelection, isTrue);
   });
 
   test('menu pages above a selection preserve the pushed stack', () {
-    expect(collapse(opened.touch(PaneTouch.journal), depth: 3).popSelection, isFalse);
+    expect(collapse(opened.touch(PaneRole.leading), depth: 3).popSelection, isFalse);
   });
 
   test('the recorder over a selection prevents an automatic pop', () {
-    expect(collapse(opened.touch(PaneTouch.journal), covered: true).popSelection, isFalse);
+    expect(collapse(opened.touch(PaneRole.leading), covered: true).popSelection, isFalse);
   });
 
   test('home alone has no provisional route to pop', () {
-    expect(collapse(opened.select(null).touch(PaneTouch.journal), depth: 0).popSelection, isFalse);
+    expect(collapse(opened.select(null).touch(PaneRole.leading), depth: 0).popSelection, isFalse);
   });
 
   test('a stale single frame followed by split never collapses the selection', () {
-    final stale = collapse(opened.touch(PaneTouch.journal), settled: false);
+    final stale = collapse(opened.touch(PaneRole.leading), settled: false);
     final wide = stale.stack.layout(
       mode: PaneMode.split,
       settled: true,

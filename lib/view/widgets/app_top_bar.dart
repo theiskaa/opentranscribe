@@ -143,18 +143,16 @@ class AppTopBar extends StatelessWidget {
   static double largeHeightOf(BuildContext context) =>
       MediaQuery.paddingOf(context).top + largeRowHeightOf(context);
 
-  static double largeRowHeightOf(BuildContext context) => duoJournalOf(context)
-      ? duoHeaderOf(context).header
-      : phoneLargeTitleHeight(
-          minimum: context.theme.topBar.largeHeight,
-          scaler: MediaQuery.textScalerOf(context),
-          bold: MediaQuery.boldTextOf(context),
-        );
+  static double largeRowHeightOf(BuildContext context) => phoneLargeTitleHeight(
+    minimum: context.theme.topBar.largeHeight,
+    scaler: MediaQuery.textScalerOf(context),
+    bold: MediaQuery.boldTextOf(context),
+  );
 
   static bool showsBackOf(BuildContext context, {bool explicit = false}) {
     final scope = PaneScope.maybeOf(context);
     return panePageShowsBack(
-      mode: PaneLayoutScope.maybeOf(context)?.layout.mode,
+      mode: PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode,
       journalSelection: scope?.journalSelection == true,
       detailRoot: scope?.detailRoot == true,
       canPop: explicit || Navigator.of(context).canPop(),

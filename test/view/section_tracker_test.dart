@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:opentranscribe/view/layouts/home/components/section_tracker.dart';
@@ -60,6 +61,57 @@ void main() {
 
     test('deep offsets stay on the last section', () {
       expect(viewedDayAt(5000, line, sortedStarts, null), jul20);
+    });
+  });
+
+  group('scrollStartOf', () {
+    RenderConstrainedBox row() =>
+        RenderConstrainedBox(additionalConstraints: const BoxConstraints.tightFor(height: 100));
+
+    const constraints = SliverConstraints(
+      axisDirection: AxisDirection.down,
+      growthDirection: GrowthDirection.forward,
+      userScrollDirection: ScrollDirection.idle,
+      scrollOffset: 0,
+      precedingScrollExtent: 40,
+      overlap: 0,
+      remainingPaintExtent: 150,
+      crossAxisExtent: 300,
+      crossAxisDirection: AxisDirection.right,
+      viewportMainAxisExtent: 150,
+      remainingCacheExtent: 10000,
+      cacheOrigin: 0,
+    );
+
+    test('labels past the viewport in a sliver group keep their own starts, not the paint end', () {
+      final rows = [for (var i = 0; i < 6; i++) row()];
+      final group = RenderSliverMainAxisGroup();
+      for (final box in rows) {
+        group.add(RenderSliverToBoxAdapter(child: box));
+      }
+      group.layout(constraints, parentUsesSize: true);
+
+      expect([for (final box in rows) scrollStartOf(box)], [40, 140, 240, 340, 440, 540]);
+    });
+
+    test('a label inside a row adds its offset within the row to the row\'s start', () {
+      final label = row();
+      final group = RenderSliverMainAxisGroup()
+        ..add(RenderSliverToBoxAdapter(child: row()))
+        ..add(
+          RenderSliverToBoxAdapter(
+            child: RenderPadding(padding: const EdgeInsets.only(top: 12), child: label),
+          ),
+        );
+      group.layout(constraints, parentUsesSize: true);
+
+      expect(scrollStartOf(label), 152);
+    });
+
+    test('a box outside any scroll view has no start', () {
+      final box = row()..layout(const BoxConstraints());
+
+      expect(scrollStartOf(box), isNull);
     });
   });
 }

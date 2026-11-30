@@ -33,14 +33,12 @@ Rect dropdownAnchorRect(GlobalKey key, BuildContext context) {
   final box = key.currentContext?.findRenderObject();
   if (box is RenderBox && box.attached) return box.localToGlobal(Offset.zero) & box.size;
   final scope = PaneScope.maybeOf(context);
-  final layout = PaneLayoutScope.maybeOf(context)?.layout;
-  if (layout?.mode == PaneMode.split && scope?.pane.barToSideColumn == true) {
-    final column = layout!.sideColumn!;
-    final controls = [
-      if (!scope!.detailRoot) const Size.square(AppSizes.barControl),
-      const Size.square(AppSizes.barControl),
-    ];
-    return sideColumnSlots(column.upperSlot, controls).last;
+  final layout = PaneLayoutScope.maybeTrackerOf(context)?.layout;
+  final column = layout?.sideColumn;
+  if (layout?.mode == PaneMode.split && column != null && scope?.pane.barToSideColumn == true) {
+    final slots = columnBarSlots(column, scope!.detailRoot ? 1 : 2);
+    final seat = slots.overflow ?? slots.visible.lastOrNull;
+    if (seat != null) return seat;
   }
   return barControlFallbackRect(
     window: MediaQuery.sizeOf(context),

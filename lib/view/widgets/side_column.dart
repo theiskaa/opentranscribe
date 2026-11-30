@@ -9,23 +9,28 @@ import 'package:opentranscribe/view/widgets/pane_frame.dart';
 
 bool journalColumnEnabled(PaneLayout layout) => layout.sideColumn != null;
 
-Rect journalRecordSlot(SideColumn column, {double size = AppSizes.fab}) {
+/// The floating disc's seat at the foot of [column], above a [keyboard] that
+/// covers its floor; [Rect.zero] when no seat is left.
+Rect journalRecordSlot(SideColumn column, {double size = AppSizes.fab, double keyboard = 0}) {
   final floor = column.lowerSlot;
-  final record =
-      columnControlSlots(
+  return columnControlSlots(
         Rect.fromLTRB(
           floor.left,
           floor.top,
           floor.right,
-          math.max(floor.top, floor.bottom - AppSpacing.xl),
+          math.max(floor.top, floor.bottom - keyboard - AppSpacing.xl),
         ),
         [Size.square(size)],
         occlusions: column.occlusions,
         bottom: true,
       ).firstOrNull ??
       Rect.zero;
-  return record;
 }
+
+/// [rect], in the window's coordinates, from the origin of the pane [scope]
+/// lays out in.
+Rect toPaneLocal(Rect rect, PaneScope? scope) =>
+    rect.shift(-(scope?.pane.rect.topLeft ?? Offset.zero));
 
 ({List<Rect> visible, Rect? overflow}) columnBarSlots(SideColumn column, int count) {
   final seats = columnControlSlots(
@@ -64,22 +69,6 @@ List<Rect> columnControlSlots(
     }
     result.add(seat);
     edge = bottom ? seat.top - AppSpacing.md : seat.bottom + AppSpacing.md;
-  }
-  return result;
-}
-
-List<Rect> sideColumnSlots(Rect slot, List<Size> controls, {bool bottom = false}) {
-  final result = <Rect>[];
-  var y = bottom
-      ? slot.bottom -
-            controls.fold<double>(0.0, (sum, size) => sum + size.height) -
-            AppSpacing.md * math.max(0, controls.length - 1)
-      : slot.top + AppSpacing.md;
-  for (final control in controls) {
-    final size = Size(math.min(control.width, slot.width), math.min(control.height, slot.height));
-    final top = y.clamp(slot.top, math.max(slot.top, slot.bottom - size.height)).toDouble();
-    result.add(Rect.fromLTWH(slot.center.dx - size.width / 2, top, size.width, size.height));
-    y += size.height + AppSpacing.md;
   }
   return result;
 }
@@ -161,15 +150,13 @@ class SideColumnGround extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final panes = PaneLayoutScope.maybeOf(context);
+    final panes = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout);
     final scope = PaneScope.maybeOf(context);
     final column = panes?.layout.sideColumn;
     final visible =
         enabled && panes?.reduceTransparency == true && panes?.settled == true && column != null;
     return Positioned.fromRect(
-      rect: visible
-          ? column.rect.shift(window ? Offset.zero : -(scope?.pane.rect.topLeft ?? Offset.zero))
-          : Rect.zero,
+      rect: visible ? (window ? column.rect : toPaneLocal(column.rect, scope)) : Rect.zero,
       child: IgnorePointer(child: ColoredBox(color: context.theme.surface)),
     );
   }

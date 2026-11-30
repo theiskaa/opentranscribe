@@ -1,31 +1,38 @@
 import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
+import 'package:opentranscribe/core/models/display_signal.dart';
 import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/routes/pane_stack.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/app_motion.dart';
 import 'package:opentranscribe/core/theming/duo_theme.dart';
+import 'package:opentranscribe/core/utils/pane_geometry.dart';
+
+/// Whether [signal] is settled on the Duo's inner display for [window]. Only
+/// that display reports a division record, bent or flat, so no other window
+/// (the cover, an iPhone of any width) can pass for it.
+bool duoInnerDisplay(DisplaySignal signal, Size window) =>
+    signal.supported && signal.division != null && displaySignalDescribes(signal, window);
 
 bool duoPolishEnabled({
   required PaneLayout? layout,
-  required bool supported,
-  required bool cover,
+  required bool innerDisplay,
   required bool regular,
   required Size window,
 }) =>
-    supported &&
-    !cover &&
+    innerDisplay &&
     layout != null &&
     (layout.mode == PaneMode.split || (regular && window.width > window.height));
 
-EdgeInsets duoFoldInsets(PaneLayout layout, PaneTouch? role) {
+EdgeInsets duoFoldInsets(PaneLayout layout, PaneRole? role) {
   final fold = layout.fold;
   if (layout.mode != PaneMode.split || fold?.axis != FoldAxis.vertical) return EdgeInsets.zero;
   if (role == null) return EdgeInsets.zero;
-  final pane = role == PaneTouch.journal ? layout.leading.rect : layout.detail.rect;
-  return role == PaneTouch.journal
+  final pane = role.paneIn(layout).rect;
+  return role == PaneRole.leading
       ? EdgeInsets.only(right: math.max(0, pane.right - fold!.rect.left))
       : EdgeInsets.only(left: math.max(0, fold!.rect.right - pane.left));
 }
@@ -37,8 +44,8 @@ EdgeInsets duoDetailInsets({
   required double top,
   required double bottom,
 }) {
-  final left = safe.left + math.max(AppDuo.detailMargin, fold.left);
-  final right = safe.right + math.max(DuoTheme.detailTrailing, fold.right);
+  final left = safe.left + math.max(AppDuo.paneInset, fold.left);
+  final right = safe.right + math.max(AppDuo.paneInset, fold.right);
   final available = math.max(0.0, width - left - right);
   final measure = duoContentMeasure(width, EdgeInsets.only(left: left, right: right));
   return EdgeInsets.fromLTRB(left, safe.top + top, right + available - measure, bottom);
@@ -49,28 +56,6 @@ EdgeInsets duoDetailInsets({
   final gap = math.min(AppDuo.dayGap, available / 6);
   final cell = math.min(AppDuo.dayWidth, math.max(0.0, (available - gap * 6) / 7));
   return (cell: cell, gap: math.max(gap, (available - cell * 7) / 6));
-}
-
-({double header, double detailTop}) duoHeaderMetrics({
-  required double minimum,
-  required double titleLine,
-  required double titleSize,
-  required double subtitleLine,
-  required double detailLine,
-  required double detailSize,
-  double? titleBaseline,
-  double? detailBaseline,
-}) {
-  final block = AppSpacing.md + titleLine + AppSpacing.xxs + subtitleLine;
-  final header = math.max(minimum, block);
-  final baseline =
-      (header - block) / 2 +
-      AppSpacing.md +
-      (titleBaseline ?? titleLine / 2 + AppDuo.baselineEm * titleSize);
-  return (
-    header: header,
-    detailTop: baseline - (detailBaseline ?? detailLine / 2 + AppDuo.baselineEm * detailSize),
-  );
 }
 
 double duoHeadingTop({
@@ -94,15 +79,28 @@ Rect? duoDividerRect(PaneLayout layout, EdgeInsets safe) {
   return Rect.fromLTRB(divider.left, top, divider.right, bottom);
 }
 
-Rect duoSheetRegion({
+/// Where a modal opened from [source] goes. A sheet lays out in [sheet]: the
+/// source's pane in split, one side of an active fold, else the whole window.
+/// A popup or notice keeps within [bounds]: the source pane inside its safe
+/// edges and margins in split, else the layout's modal region.
+({Rect sheet, Rect bounds}) modalRegions({
   required PaneLayout layout,
-  required PaneTouch? source,
+  required PaneRole? source,
   required Size window,
 }) {
   if (layout.mode == PaneMode.split && source != null) {
-    return source == PaneTouch.journal ? layout.leading.rect : layout.detail.rect;
+    final pane = source.paneIn(layout);
+    return (
+      sheet: pane.rect,
+      bounds: Rect.fromLTRB(
+        pane.rect.left + pane.padding.left + AppSpacing.md,
+        pane.rect.top,
+        pane.rect.right - pane.padding.right - AppSpacing.md,
+        pane.rect.bottom,
+      ),
+    );
   }
-  return layout.fold == null ? Offset.zero & window : layout.modal;
+  return (sheet: layout.fold == null ? Offset.zero & window : layout.modal, bounds: layout.modal);
 }
 
 Rect duoSheetFrame({required Rect region, required EdgeInsets padding}) {
@@ -110,18 +108,6 @@ Rect duoSheetFrame({required Rect region, required EdgeInsets padding}) {
   final right = math.max(left, region.right - padding.right);
   final width = math.min(AppDuo.paneSheetWidth, right - left);
   return Rect.fromLTWH((left + right - width) / 2, region.top, width, region.height);
-}
-
-Rect? duoDaySelection({
-  required List<DateTime> days,
-  required DateTime selected,
-  required double width,
-  required double height,
-  TextDirection direction = TextDirection.ltr,
-}) {
-  final index = days.indexOf(selected);
-  if (index < 0) return null;
-  return duoDaySlot(slot: index.toDouble(), width: width, height: height, direction: direction);
 }
 
 /// The day pill's rect at a fractional [slot], so the pill can travel between
@@ -163,22 +149,39 @@ Rect duoDaySlot({
   );
 }
 
+T _measure<T>(
+  String text, {
+  required TextStyle style,
+  required TextScaler scaler,
+  required T Function(TextPainter painter) read,
+  int? maxLines,
+  double maxWidth = double.infinity,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: maxLines,
+  )..layout(maxWidth: maxWidth);
+  try {
+    return read(painter);
+  } finally {
+    painter.dispose();
+  }
+}
+
 ({double height, double baseline}) duoTextMetrics({
   required TextStyle style,
   required TextScaler scaler,
-}) {
-  final painter = TextPainter(
-    text: TextSpan(text: '0', style: style),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
-  )..layout();
-  final metrics = (
+}) => _measure(
+  '0',
+  style: style,
+  scaler: scaler,
+  read: (painter) => (
     height: painter.height,
     baseline: painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
-  );
-  painter.dispose();
-  return metrics;
-}
+  ),
+);
 
 Object duoDetailIdentity({
   required bool inner,
@@ -196,7 +199,6 @@ Object duoDetailIdentity({
 
 typedef DuoReadingGrid = ({
   double journalTop,
-  double detailTop,
   double metadataTop,
   double header,
   double stripTop,
@@ -205,8 +207,6 @@ typedef DuoReadingGrid = ({
 
 DuoReadingGrid duoReadingGrid({
   required double journalLine,
-  required double journalBaseline,
-  required double detailBaseline,
   required double metadataLine,
   required double metadataBaseline,
   required double dayHeight,
@@ -221,7 +221,6 @@ DuoReadingGrid duoReadingGrid({
   final strip = math.max(DuoTheme.stripTop, header + AppSpacing.md);
   return (
     journalTop: journalTop,
-    detailTop: journalTop + journalBaseline - detailBaseline,
     metadataTop: metaTop,
     header: header,
     stripTop: strip,
@@ -235,10 +234,13 @@ DuoReadingGrid duoReadingGrid({
 double duoContentMeasure(double paneWidth, EdgeInsets insets) =>
     math.min(AppDuo.detailMeasure, math.max(0.0, paneWidth - insets.horizontal));
 
-Duration duoRemaining(Duration duration, Duration position) =>
-    Duration(microseconds: math.max(0, duration.inMicroseconds - position.inMicroseconds));
+/// More characters than any row's first line holds at the narrowest glyphs,
+/// so measuring a title never lays out the rest of a long transcript.
+const _titleProbe = 512;
 
-({String title, String preview}) duoRowText({
+typedef DuoRowWords = ({String title, String preview});
+
+DuoRowWords duoRowText({
   required String text,
   String? title,
   double? width,
@@ -250,64 +252,57 @@ Duration duoRemaining(Duration duration, Duration position) =>
   final end = RegExp(r'[。！？]|[.!?](?:\s|$)|[\r\n]').firstMatch(body);
   var split = end == null ? body.length : end.start + (body[end.start].trim().isEmpty ? 0 : 1);
   if (width != null && width > 0) {
-    final painter = TextPainter(
-      text: TextSpan(text: body, style: DuoTheme.rowTitle),
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-    )..layout(maxWidth: width);
-    final position = painter.getPositionForOffset(Offset(0, painter.preferredLineHeight / 2));
-    split = math.min(split, painter.getLineBoundary(position).end);
-    painter.dispose();
+    final line = _measure(
+      body.substring(0, math.min(split, _titleProbe)),
+      style: DuoTheme.rowTitle,
+      scaler: scaler,
+      maxLines: 1,
+      maxWidth: width,
+      read: (painter) => painter
+          .getLineBoundary(painter.getPositionForOffset(Offset(0, painter.preferredLineHeight / 2)))
+          .end,
+    );
+    split = math.min(split, line);
   }
   return (title: body.substring(0, split).trim(), preview: body.substring(split).trim());
 }
 
-double duoTextWidth(String text, {required TextStyle style, required TextScaler scaler}) {
-  final painter = TextPainter(
-    text: TextSpan(text: text, style: style),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
-  )..layout();
-  final width = painter.width;
-  painter.dispose();
-  return width;
+/// [duoRowText] remembered per row, width and text scale, so a journal laid
+/// out again at a width it has shown measures no title twice. Bounded: the
+/// oldest answers go first.
+final class DuoRowTexts {
+  DuoRowTexts({this.capacity = 1024});
+
+  final int capacity;
+  final _answers = <(String, double, TextScaler), (String, String?, DuoRowWords)>{};
+
+  int get length => _answers.length;
+
+  DuoRowWords of({
+    required String id,
+    required String text,
+    required String? title,
+    required double width,
+    required TextScaler scaler,
+  }) {
+    final key = (id, width, scaler);
+    final known = _answers.remove(key);
+    final words = known != null && known.$1 == text && known.$2 == title
+        ? known.$3
+        : duoRowText(text: text, title: title, width: width, scaler: scaler);
+    _answers[key] = (text, title, words);
+    if (_answers.length > capacity) _answers.remove(_answers.keys.first);
+    return words;
+  }
 }
+
+double duoTextWidth(String text, {required TextStyle style, required TextScaler scaler}) =>
+    _measure(text, style: style, scaler: scaler, read: (painter) => painter.width);
 
 DateTime duoJournalGroup(DateTime day, DateTime now) {
   return duoJournalIsMonthly(day, now)
       ? DateTime(day.year, day.month)
       : DateTime(day.year, day.month, day.day);
-}
-
-double duoParagraphHeight(
-  String text, {
-  required TextStyle style,
-  required TextScaler scaler,
-  required double width,
-  int? maxLines,
-}) {
-  final painter = TextPainter(
-    text: TextSpan(text: text, style: style),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
-    maxLines: maxLines,
-  )..layout(maxWidth: math.max(0, width));
-  final height = painter.height;
-  painter.dispose();
-  return height;
-}
-
-({double metadata, double player}) duoDocumentGaps({
-  required double titleHeight,
-  required double metadataHeight,
-  required DuoReadingGrid grid,
-  required double top,
-}) {
-  final meta = math.max(AppSpacing.xxs, grid.metadataTop - top - titleHeight);
-  return (
-    metadata: meta,
-    player: math.max(AppSpacing.md, grid.stripTop - top - titleHeight - meta - metadataHeight),
-  );
 }
 
 List<DateTime?> duoJournalHeaders(List<DateTime> days, DateTime now) {
@@ -324,8 +319,13 @@ List<DateTime?> duoJournalHeaders(List<DateTime> days, DateTime now) {
   ];
 }
 
-double duoPlayerHeight(double timeLine) =>
-    DuoTheme.playerInset * 2 + AppSizes.minTarget + DuoTheme.playerRowGap + timeLine;
+/// The entry player's row as it lays out: the wave beside the rate chip, the
+/// chip at least [controlSize] and as tall as its [rateLine].
+double duoPlayerHeight({
+  required double waveHeight,
+  required double controlSize,
+  required double rateLine,
+}) => math.max(waveHeight, math.max(controlSize, rateLine));
 
 bool duoJournalIsMonthly(DateTime day, DateTime now) => DateTime(
   day.year,
@@ -339,3 +339,29 @@ DateTime duoJournalHeadingDay({
   required List<DateTime> days,
   required bool takePending,
 }) => viewed ?? (!takePending && days.length == 1 ? days.single : today);
+
+/// A Duo journal section's pinned label: the month for an older [group], else
+/// [todayLabel], [yesterdayLabel] or the weekday and date of [day].
+String duoJournalSectionLabel({
+  required DateTime day,
+  required DateTime group,
+  required DateTime today,
+  required String locale,
+  required String todayLabel,
+  required String yesterdayLabel,
+}) {
+  if (duoJournalIsMonthly(day, today)) return DateFormat.yMMMM(locale).format(group);
+  if (day == today) return todayLabel;
+  if (day == DateTime(today.year, today.month, today.day - 1)) return yesterdayLabel;
+  return '${DateFormat.EEEE(locale).format(day)}, ${DateFormat.MMMd(locale).format(day)}';
+}
+
+/// The Duo journal heading's date line: the full date for [today], else the
+/// weekday and the month of [day].
+String duoJournalHeadingDate({
+  required DateTime day,
+  required DateTime today,
+  required String locale,
+}) => day == today
+    ? DateFormat.yMMMMd(locale).format(day)
+    : '${DateFormat.EEEE(locale).format(day)} · ${DateFormat.yMMMM(locale).format(day)}';

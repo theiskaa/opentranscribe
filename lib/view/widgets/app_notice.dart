@@ -93,7 +93,7 @@ class _AppNoticeState extends State<AppNotice> {
             textAlign: TextAlign.center,
             style: AppType.note.copyWith(color: theme.textSecondary),
           );
-    final panes = PaneLayoutScope.maybeOf(context);
+    final panes = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout);
     final inWindow =
         PaneScope.maybeOf(context) == null && panes?.supported == true && panes?.cover != true;
     return LayoutBuilder(

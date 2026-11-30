@@ -1,76 +1,36 @@
 import 'package:flutter/widgets.dart';
 
-import 'package:opentranscribe/core/theming/component_themes.dart';
 import 'package:opentranscribe/core/theming/app_dimens.dart';
-import 'package:opentranscribe/core/theming/contrast.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
 
 final class DuoTheme {
   const DuoTheme({
     required this.surfaceGrouped,
-    required this.surfaceElevated,
-    required this.selectionFill,
     required this.pressedFill,
-    required this.selectedMetadata,
-    required this.speedSurface,
-    required this.speedBorder,
     required this.separator,
     required this.controlSurface,
-    required this.player,
   });
 
   factory DuoTheme.fromBase({
     required Brightness brightness,
     required Color background,
     required Color text,
-    required Color textSecondary,
-    required Color surface,
     required Color accent,
     required Color hairline,
-    required PlayerTheme player,
   }) {
     final dark = brightness == Brightness.dark;
-    final neutral = accent.r == accent.g && accent.g == accent.b;
-    final grouped = Color.alphaBlend(text.withValues(alpha: dark ? 0.06 : 0.04), background);
-    final selection = fadedAtLeast(
-      neutral ? text : accent,
-      neutral ? (dark ? 0.12 : 0.08) : (dark ? 0.30 : 0.20),
-      background: grouped,
-      floor: 1.2,
-    );
-    final selected = Color.alphaBlend(selection, grouped);
     return DuoTheme(
-      surfaceGrouped: grouped,
-      surfaceElevated: Color.alphaBlend(text.withValues(alpha: dark ? 0.06 : 0.04), background),
-      selectionFill: selection,
-      selectedMetadata: fadedAtLeast(text, 0.70, background: selected, floor: 4.5),
-      speedSurface: surface,
-      speedBorder: fadedAtLeast(text, 0.12, background: grouped, floor: 1.2),
+      surfaceGrouped: Color.alphaBlend(text.withValues(alpha: dark ? 0.06 : 0.04), background),
       pressedFill: accent.withValues(alpha: dark ? 0.12 : 0.08),
       separator: hairline.withValues(alpha: hairline.a * 0.6),
       controlSurface: background.withValues(alpha: 0.85),
-      player: PlayerTheme(
-        progress: accent,
-        waveRemaining: textSecondary.withValues(alpha: 0.35),
-        segmentColor: player.segmentColor,
-        activeSegmentHighlight: player.activeSegmentHighlight,
-        waveBarWidth: 2,
-        waveGap: 2,
-        waveHeight: 28,
-      ),
     );
   }
 
   final Color surfaceGrouped;
-  final Color surfaceElevated;
-  final Color selectionFill;
   final Color pressedFill;
-  final Color selectedMetadata;
-  final Color speedSurface;
-  final Color speedBorder;
   final Color separator;
   final Color controlSurface;
-  final PlayerTheme player;
 
   static const buttonHeight = 50.0;
   static const buttonRadius = 25.0;
@@ -95,12 +55,6 @@ final class DuoTheme {
     letterSpacing: -0.3,
     height: 1.15,
   );
-  static final recorderTimer = AppType.timer.copyWith(
-    fontSize: 40,
-    fontWeight: FontWeight.w500,
-    letterSpacing: -1,
-    height: 1.15,
-  );
   static final body = AppType.body.copyWith(fontSize: 19, height: 1.45);
   static final shortBody = AppType.body.copyWith(fontSize: 22, height: 1.5);
   static final rowTitle = AppType.body.copyWith(fontSize: 17, height: 1.2);
@@ -110,10 +64,6 @@ final class DuoTheme {
   static const metadataBaseline = 60.0;
   static const stripTop = 84.0;
   static const bodyTop = 172.0;
-  static const detailTrailing = AppSpacing.xxl;
-  static const playerInset = 16.0;
-  static const playerRowGap = 12.0;
-  static const playerControl = 36.0;
   static const rowInset = 4.0;
   static const shortBodyLimit = 280;
   static const recentDays = 14;

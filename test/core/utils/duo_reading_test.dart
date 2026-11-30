@@ -1,11 +1,14 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:opentranscribe/core/theming/app_dimens.dart';
 import 'package:opentranscribe/core/theming/duo_theme.dart';
 import 'package:opentranscribe/core/utils/duo_layout.dart';
 
 void main() {
+  setUpAll(initializeDateFormatting);
+
   test('journal and record headings share the sidebar text baseline as type grows', () {
     for (final scale in [1.0, 1.15, 1.3, 1.6]) {
       final line = 24 * scale;
@@ -50,19 +53,16 @@ void main() {
     }
   });
 
-  test('the shared grid keeps title and metadata baselines and clears both columns', () {
+  test('the shared grid keeps the metadata baseline and clears both columns', () {
     for (final scale in [1.0, 1.3, 1.6, 2.5]) {
-      final player = duoPlayerHeight(17 * scale);
+      final player = duoPlayerHeight(waveHeight: 40, controlSize: 44, rateLine: 16 * scale);
       final grid = duoReadingGrid(
         journalLine: 34.5 * scale,
-        journalBaseline: 28 * scale,
-        detailBaseline: 23 * scale,
         metadataLine: 18.2 * scale,
         metadataBaseline: 14 * scale,
         dayHeight: 56 * scale,
         playerHeight: player,
       );
-      expect(grid.detailTop + 23 * scale, closeTo(grid.journalTop + 28 * scale, 0.001));
       expect(grid.stripTop, greaterThanOrEqualTo(grid.header + AppSpacing.md));
       expect(grid.bodyTop, greaterThanOrEqualTo(grid.stripTop + player + AppSpacing.md));
       expect(grid.bodyTop, greaterThanOrEqualTo(grid.stripTop + 56 * scale + AppSpacing.xxl));
@@ -70,35 +70,24 @@ void main() {
         expect(grid.metadataTop + 14, 60);
         expect(grid.stripTop, 84);
       }
-      final gaps = duoDocumentGaps(
-        titleHeight: 27.6 * scale,
-        metadataHeight: 18.2 * scale,
-        grid: grid,
-        top: grid.detailTop,
-      );
-      expect(gaps.metadata, greaterThanOrEqualTo(AppSpacing.xxs));
-      expect(gaps.player, greaterThanOrEqualTo(AppSpacing.md));
     }
   });
 
-  test('wrapped titles and metadata expand the header without overlap', () {
+  test('the player the grid clears is as tall as its wave, its rate chip or the chip label', () {
+    expect(duoPlayerHeight(waveHeight: 40, controlSize: 44, rateLine: 16), 44);
+    expect(duoPlayerHeight(waveHeight: 40, controlSize: 44, rateLine: 52), 52);
+    expect(duoPlayerHeight(waveHeight: 60, controlSize: 44, rateLine: 16), 60);
+  });
+
+  test('a phone-sized player leaves the journal body on its resting line at default text', () {
     final grid = duoReadingGrid(
-      journalLine: 35,
-      journalBaseline: 28,
-      detailBaseline: 23,
-      metadataLine: 18,
+      journalLine: 34.5,
+      metadataLine: 18.2,
       metadataBaseline: 14,
       dayHeight: 56,
-      playerHeight: 105,
+      playerHeight: duoPlayerHeight(waveHeight: 40, controlSize: 44, rateLine: 16),
     );
-    final gaps = duoDocumentGaps(
-      titleHeight: 56,
-      metadataHeight: 54,
-      grid: grid,
-      top: grid.detailTop,
-    );
-    expect(gaps.metadata, AppSpacing.xxs);
-    expect(gaps.player, AppSpacing.md);
+    expect(grid.bodyTop, DuoTheme.bodyTop);
   });
 
   test('rows separate the first sentence from the remaining words without duplication', () {
@@ -128,43 +117,13 @@ void main() {
     expect('${words.title} ${words.preview}', body);
   });
 
-  test('the reading measure wraps metadata as the pane narrows or text grows', () {
-    const text = 'Sunday, November 15 · 0:05 · English (US)';
-    final wide = duoParagraphHeight(
-      text,
-      style: DuoTheme.metadata,
-      scaler: TextScaler.noScaling,
-      width: 427,
-    );
-    final narrow = duoParagraphHeight(
-      text,
-      style: DuoTheme.metadata,
-      scaler: TextScaler.noScaling,
-      width: 240,
-    );
-    final large = duoParagraphHeight(
-      text,
-      style: DuoTheme.metadata,
-      scaler: const TextScaler.linear(1.6),
-      width: 427,
-    );
-    expect(narrow, greaterThanOrEqualTo(wide));
-    expect(large, greaterThan(wide));
+  test('the reading measure is the pane less its insets', () {
     expect(duoContentMeasure(540, const EdgeInsets.fromLTRB(28, 0, 85, 0)), 427);
   });
 
   test('month grouping includes an old entry made on the first of a month', () {
     expect(duoJournalIsMonthly(DateTime(2026, 11), DateTime(2026, 11, 16)), isTrue);
     expect(duoJournalIsMonthly(DateTime(2026, 11, 2), DateTime(2026, 11, 16)), isFalse);
-  });
-
-  test('remaining playback time clamps the final and overshooting positions to zero', () {
-    const duration = Duration(seconds: 65);
-    expect(duoRemaining(duration, Duration.zero), duration);
-    expect(duoRemaining(duration, const Duration(seconds: 5)), const Duration(seconds: 60));
-    expect(duoRemaining(duration, duration), Duration.zero);
-    expect(duoRemaining(duration, const Duration(seconds: 66)), Duration.zero);
-    expect(duoRemaining(Duration.zero, Duration.zero), Duration.zero);
   });
 
   test('one older day names the day whose duplicate section header is hidden', () {
@@ -208,6 +167,65 @@ void main() {
         null,
         DateTime(2025, 11),
       ],
+    );
+  });
+
+  test('a row title measures only its first line however long the transcript runs', () {
+    final body = List.filled(4000, 'word').join(' ');
+    final words = duoRowText(text: body, width: 160);
+    expect(words.title, isNotEmpty);
+    expect(words.title.length, lessThan(160));
+    expect('${words.title} ${words.preview}', body);
+  });
+
+  test('a remembered row answers as a fresh measure would and follows an edited transcript', () {
+    final rows = DuoRowTexts();
+    const first = 'A long thought with enough words to wrap beyond the title line.';
+    const edited = 'Short now.';
+    expect(
+      rows.of(id: 'a', text: first, title: null, width: 400, scaler: TextScaler.noScaling),
+      duoRowText(text: first, width: 400),
+    );
+    expect(rows.of(id: 'a', text: edited, title: null, width: 400, scaler: TextScaler.noScaling), (
+      title: 'Short now.',
+      preview: '',
+    ));
+    expect(
+      rows.of(id: 'a', text: edited, title: 'Named', width: 400, scaler: TextScaler.noScaling),
+      (title: 'Named', preview: edited),
+    );
+  });
+
+  test('remembered rows stay within their bound, dropping the oldest first', () {
+    final rows = DuoRowTexts(capacity: 2);
+    for (final id in ['a', 'b', 'c']) {
+      rows.of(id: id, text: 'Words.', title: null, width: 160, scaler: TextScaler.noScaling);
+    }
+    expect(rows.length, 2);
+  });
+
+  test('a section names today, yesterday, an older recent day, and the month of an older one', () {
+    final today = DateTime(2026, 11, 16);
+    String label(DateTime day, [DateTime? group]) => duoJournalSectionLabel(
+      day: day,
+      group: group ?? day,
+      today: today,
+      locale: 'en',
+      todayLabel: 'Today',
+      yesterdayLabel: 'Yesterday',
+    );
+    expect(label(today), 'Today');
+    expect(label(DateTime(2026, 11, 15)), 'Yesterday');
+    expect(label(DateTime(2026, 11, 12)), 'Thursday, Nov 12');
+    expect(label(DateTime(2026, 10, 20), DateTime(2026, 10)), 'October 2026');
+  });
+
+  test('the heading dates today in full and any other day by its weekday and month', () {
+    final today = DateTime(2026, 11, 16);
+    expect(duoJournalHeadingDate(day: today, today: today, locale: 'en'), 'November 16, 2026');
+    expect(
+      duoJournalHeadingDate(day: DateTime(2026, 11, 12), today: today, locale: 'en'),
+      'Thursday · November 2026',
     );
   });
 }

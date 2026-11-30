@@ -66,7 +66,10 @@ class EntryRow extends StatelessWidget {
     );
     final inner = duoJournalOf(context);
     return Semantics(
-      selected: PaneLayoutScope.maybeOf(context)?.layout.mode == PaneMode.split ? selected : null,
+      selected:
+          PaneLayoutScope.maybeTrackerOf(context, PaneAspect.mode)?.layout.mode == PaneMode.split
+          ? selected
+          : null,
       child: DeleteSwipe(
         id: entry.id,
         openId: openId,
@@ -411,6 +414,8 @@ class _RailPainter extends CustomPainter {
       old.nodeCenter != nodeCenter;
 }
 
+final _rowTexts = DuoRowTexts();
+
 class _DuoEntryWords extends StatelessWidget {
   const _DuoEntryWords({required this.entry});
 
@@ -430,7 +435,8 @@ class _DuoEntryWords extends StatelessWidget {
           style: metaStyle,
           scaler: MediaQuery.textScalerOf(context),
         );
-        final words = duoRowText(
+        final words = _rowTexts.of(
+          id: entry.id,
           title: entry.title,
           text: entry.readableText ?? '',
           width: (constraints.maxWidth - timeWidth - AppSpacing.sm).clamp(

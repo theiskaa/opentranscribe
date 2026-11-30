@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/routes/pane_page.dart';
 import 'package:opentranscribe/core/routes/pane_observer.dart';
-import 'package:opentranscribe/view/layouts/home/components/journal_chrome.dart';
 import 'package:opentranscribe/view/widgets/pane_frame.dart';
 import 'package:opentranscribe/view/widgets/pane_glide.dart';
 import 'package:opentranscribe/view/widgets/page_bar_scope.dart';
@@ -19,8 +18,10 @@ class PaneHost extends StatefulWidget {
     required this.cover,
     required this.reduceTransparency,
     required this.regular,
+    required this.innerDisplay,
     required this.router,
     required this.observer,
+    required this.chrome,
     required this.child,
     super.key,
   });
@@ -32,8 +33,12 @@ class PaneHost extends StatefulWidget {
   final bool cover;
   final bool reduceTransparency;
   final bool regular;
+  final bool innerDisplay;
   final GoRouter router;
   final PaneObserver observer;
+
+  /// What the window's chrome overlay holds above every page.
+  final WidgetBuilder chrome;
   final Widget child;
 
   @override
@@ -41,11 +46,11 @@ class PaneHost extends StatefulWidget {
 }
 
 class _PaneHostState extends State<PaneHost> {
-  final PaneTouchTracker _tracker = PaneTouchTracker();
+  final PaneTracker _tracker = PaneTracker();
   bool _routesUpdateScheduled = false;
   late final OverlayEntry _chrome = OverlayEntry(
     maintainState: true,
-    builder: (_) => JournalChrome(observer: widget.observer),
+    builder: (context) => widget.chrome(context),
   );
 
   @override
@@ -89,6 +94,7 @@ class _PaneHostState extends State<PaneHost> {
       cover: widget.cover,
       reduceTransparency: widget.reduceTransparency,
       regular: widget.regular,
+      innerDisplay: widget.innerDisplay,
       matches: matches,
       selectionOnTop: widget.observer.selectionOnTop,
     );

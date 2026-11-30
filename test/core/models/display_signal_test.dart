@@ -1,6 +1,7 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opentranscribe/core/models/display_signal.dart';
+import 'package:opentranscribe/core/theming/app_dimens.dart';
 
 import '../../support/display_fixtures.dart';
 import '../../support/fake_display_channels.dart';
@@ -28,6 +29,18 @@ void main() {
 
   test('the bare unsupported payload decodes to an empty unsupported signal', () {
     expect(DisplaySignal.fromWire({'supported': false}), DisplaySignal.unsupported);
+  });
+
+  test('a pending launch reading decodes as unknown, laid out as unsupported', () {
+    final signal = DisplaySignal.fromWire({'supported': false, 'pending': true});
+    expect(signal, DisplaySignal.unknown);
+    expect(signal!.supported, isFalse);
+    expect(signal, isNot(DisplaySignal.unsupported));
+  });
+
+  test('a settled reading is never pending', () {
+    expect(DisplayWire.decode(DisplayWire.flatWide).pending, isFalse);
+    expect(DisplaySignal.fromWire({'supported': false})!.pending, isFalse);
   });
 
   test('an unsupported payload keeps its size and insets but no regions or bar', () {
@@ -106,6 +119,7 @@ void main() {
         'regions': [region, 'division'],
       },
       {...DisplayWire.cover, 'reduceTransparency': 1},
+      {...DisplayWire.cover, 'pending': 'yes'},
     ];
 
     for (final wire in malformed) {
@@ -127,5 +141,33 @@ void main() {
     })!;
 
     expect(signal, DisplayWire.decode(DisplayWire.cover));
+  });
+
+  test('only the closed device full screen counts as the closed window', () {
+    double? widthOf(Map<String, Object?> wire) => closedContentWidthOf(DisplayWire.decode(wire));
+
+    expect(widthOf(DisplayWire.cover), 382);
+    expect(widthOf(DisplayWire.iphone), isNull);
+    expect(widthOf(DisplayWire.flatWide), isNull);
+    expect(widthOf(DisplayWire.flatTall), isNull);
+    expect(widthOf(DisplayWire.unsupported), isNull);
+    expect(widthOf({...DisplayWire.cover, 'insets': DisplayWire.insets(0, 0, 34, 0)}), isNull);
+  });
+
+  test('a cover reading far from the device is pulled back into the sane band', () {
+    double? widthOf(double width) =>
+        closedContentWidthOf(DisplayWire.decode({...DisplayWire.cover, 'width': width}));
+
+    expect(widthOf(1000), AppDuo.closedContentWidthMax);
+    expect(widthOf(200), AppDuo.closedContentWidthMin);
+  });
+
+  test('a full-screen compact window holding a division is not the closed device', () {
+    final folded = {
+      ...DisplayWire.cover,
+      'regions': [DisplayWire.region('division', 200, 0, 40, 678, active: false)],
+    };
+
+    expect(closedContentWidthOf(DisplayWire.decode(folded)), isNull);
   });
 }

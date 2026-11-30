@@ -48,7 +48,7 @@ Future<T?> showAnchoredPopup<T>(
         : PaneScope(
             pane: source.pane,
             detailRoot: false,
-            touch: source.touch,
+            role: source.role,
             child: Builder(builder: builder),
           ),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -59,9 +59,9 @@ Future<T?> showAnchoredPopup<T>(
         child: ScaleTransition(
           alignment: popupOrigin(
             anchor: anchor,
-            modal: PaneLayoutScope.maybeOf(context)?.cover == true
+            modal: PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout)?.cover == true
                 ? Offset.zero & MediaQuery.sizeOf(context)
-                : modalRectOf(context, sourcePane: source?.touch),
+                : modalRectOf(context, sourcePane: source?.role),
             window: MediaQuery.sizeOf(context),
           ),
           scale: Tween<double>(begin: 0.88, end: 1).animate(curved),
@@ -102,7 +102,7 @@ class PopupSurface extends StatelessWidget {
 
 Rect popupBounds(BuildContext context) {
   final modal = modalRectOf(context);
-  final tracker = PaneLayoutScope.maybeOf(context);
+  final tracker = PaneLayoutScope.maybeTrackerOf(context);
   final media = tracker?.media ?? MediaQuery.of(context);
   return Rect.fromLTRB(
     modal.left,

@@ -90,14 +90,6 @@ final class AppTheme {
     AppMotion motion = const AppMotion(),
     DuoTheme? duo,
   }) {
-    final resolvedPlayer =
-        player ??
-        PlayerTheme(
-          progress: accent,
-          waveRemaining: text.withValues(alpha: 0.16),
-          segmentColor: text,
-          activeSegmentHighlight: text.withValues(alpha: 0.12),
-        );
     return AppTheme(
       brightness: brightness,
       background: background,
@@ -193,18 +185,24 @@ final class AppTheme {
             liveTextColor: textSecondary,
             liveTextFadedColor: fadedAtLeast(textSecondary, 0.45, background: background),
           ),
-      player: resolvedPlayer,
+      player:
+          player ??
+          PlayerTheme(
+            progress: accent,
+            // Present, not decorative: the unplayed wave has to read as the
+            // same recording as the played half, just not reached yet.
+            waveRemaining: text.withValues(alpha: 0.16),
+            segmentColor: text,
+            activeSegmentHighlight: text.withValues(alpha: 0.12),
+          ),
       duo:
           duo ??
           DuoTheme.fromBase(
             brightness: brightness,
             background: background,
             text: text,
-            textSecondary: textSecondary,
             accent: accent,
             hairline: hairline,
-            player: resolvedPlayer,
-            surface: surface,
           ),
       diff:
           diff ??

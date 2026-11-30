@@ -86,4 +86,12 @@ void main() {
   test('a portrait iPhone sees the same window inside the band', () {
     expect(safeSidesData(iphoneMedia), iphoneMedia);
   });
+
+  test('a scroll view in the band builds again only when its owner does or the insets move', () {
+    final sides = EdgeInsets.only(right: column);
+    expect(safeSidesRebuilds(updated: false, previous: sides, sides: sides), isFalse);
+    expect(safeSidesRebuilds(updated: true, previous: sides, sides: sides), isTrue);
+    expect(safeSidesRebuilds(updated: false, previous: EdgeInsets.zero, sides: sides), isTrue);
+    expect(safeSidesRebuilds(updated: false, previous: null, sides: sides), isTrue);
+  });
 }

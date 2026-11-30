@@ -24,6 +24,7 @@ import 'package:opentranscribe/l10n/generated/app_localizations.dart';
 import 'package:opentranscribe/view/layouts/support/components/support_sheet.dart';
 import 'package:opentranscribe/view/widgets/app_dropdown.dart';
 import 'package:opentranscribe/view/widgets/app_menu.dart';
+import 'package:opentranscribe/view/widgets/duo_style.dart';
 import 'package:opentranscribe/view/widgets/locale_names.dart';
 
 class HomeMenu extends StatefulWidget {
@@ -137,6 +138,7 @@ class _HomeMenuState extends State<HomeMenu> {
 
     if (widget.sidebar) {
       final selection = PaneSelectionScope.selectionOf(context);
+      final selected = selection == null ? null : Uri(path: selection.path);
       return ListView(
         primary: false,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl, vertical: DuoTheme.pageTop),
@@ -144,9 +146,7 @@ class _HomeMenuState extends State<HomeMenu> {
           HomeNavigationRow(
             label: l10n.homeNavigation,
             icon: AppIcons.houseFill,
-            selected: HomeDestination.home.selectedBy(
-              selection == null ? null : Uri(path: selection.path),
-            ),
+            selected: HomeDestination.home.selectedBy(selected),
             onTap: () => Deps.i.router.selectHomeDetail(Routes.homeName),
           ),
           const SizedBox(height: AppSpacing.xxl),
@@ -154,54 +154,25 @@ class _HomeMenuState extends State<HomeMenu> {
             if (item.isDivider)
               const SizedBox(height: AppSpacing.xxl)
             else
-              _sidebarItem(item, appLang, selection),
+              _SidebarItem(
+                key: ValueKey(item.id),
+                rowKey: item.id == 'act:applang' ? _anchor : null,
+                item: item,
+                selected: HomeDestination.forAction(item.id!)?.selectedBy(selected) ?? false,
+                onSelect: (id) => _select(id, appLang),
+              ),
         ],
       );
     }
 
+    final inner = duoInnerOf(context);
     return AppMenuButton(
       key: _anchor,
-      icon: AppIcons.gearshape,
-      semanticLabel: l10n.settingsButton,
+      icon: inner ? AppIcons.gearshape : AppIcons.ellipsis,
+      semanticLabel: inner ? l10n.settingsButton : null,
       color: widget.color,
       items: items,
       onSelectedId: (id) => _select(id, appLang),
-    );
-  }
-
-  Widget _sidebarItem(AppMenuItem item, String appLang, PaneSelection? selection) {
-    final row = HomeNavigationRow(
-      key: item.id == 'act:applang' ? _anchor : ValueKey(item.id),
-      label: item.label,
-      icon: item.icon,
-      selected:
-          HomeDestination.forAction(
-            item.id!,
-          )?.selectedBy(selection == null ? null : Uri(path: selection.path)) ??
-          false,
-      onTap: () => _select(item.id!, appLang),
-    );
-    if (item.id != 'act:applang' || !PlatformCaps.nativeGlass) return row;
-    return Stack(
-      children: [
-        ExcludeSemantics(child: IgnorePointer(child: row)),
-        Positioned.fill(
-          child: LiquidPopupButton(
-            bare: true,
-            semanticLabel: item.label,
-            isDark: context.theme.brightness == Brightness.dark,
-            items: [
-              for (final language in item.children)
-                LiquidPopupButtonEntry(
-                  value: language.id!,
-                  label: language.label,
-                  isSelected: language.selected,
-                ),
-            ],
-            onSelected: (id) => _select(id, appLang),
-          ),
-        ),
-      ],
     );
   }
 
@@ -227,5 +198,55 @@ class _HomeMenuState extends State<HomeMenu> {
       case 'act:source':
         unawaited(openLink(kRepoUrl));
     }
+  }
+}
+
+/// One settings destination in the Duo sidebar. The row that holds children
+/// (the app language) opens them from a native popup over itself.
+class _SidebarItem extends StatelessWidget {
+  const _SidebarItem({
+    required this.item,
+    required this.selected,
+    required this.onSelect,
+    this.rowKey,
+    super.key,
+  });
+
+  final AppMenuItem item;
+  final bool selected;
+  final ValueChanged<String> onSelect;
+  final Key? rowKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = HomeNavigationRow(
+      key: rowKey,
+      label: item.label,
+      icon: item.icon,
+      selected: selected,
+      onTap: () => onSelect(item.id!),
+    );
+    if (item.children.isEmpty || !PlatformCaps.nativeGlass) return row;
+    return Stack(
+      children: [
+        ExcludeSemantics(child: IgnorePointer(child: row)),
+        Positioned.fill(
+          child: LiquidPopupButton(
+            bare: true,
+            semanticLabel: item.label,
+            isDark: context.theme.brightness == Brightness.dark,
+            items: [
+              for (final language in item.children)
+                LiquidPopupButtonEntry(
+                  value: language.id!,
+                  label: language.label,
+                  isSelected: language.selected,
+                ),
+            ],
+            onSelected: onSelect,
+          ),
+        ),
+      ],
+    );
   }
 }

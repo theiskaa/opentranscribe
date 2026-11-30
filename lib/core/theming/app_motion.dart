@@ -49,7 +49,6 @@ final class AppMotion {
     this.indicator = const Duration(milliseconds: 250),
     this.indicatorCurve = Curves.easeOutCubic,
     this.expand = const Duration(milliseconds: 260),
-    this.selectionFade = const Duration(milliseconds: 120),
     this.duoDetailFade = const Duration(milliseconds: 180),
     this.duoDetailEnter = const Duration(milliseconds: 220),
     this.duoDetailReduced = const Duration(milliseconds: 100),
@@ -57,9 +56,6 @@ final class AppMotion {
     this.duoDetailCurve = Curves.easeInOut,
     this.duoEnterCurve = Curves.easeOutCubic,
     this.duoDay = const Duration(milliseconds: 220),
-    this.duoDayCurve = const _DuoDayCurve(),
-    this.duoPressIn = const Duration(milliseconds: 80),
-    this.duoPressOut = const Duration(milliseconds: 200),
     this.duoReflow = const Duration(milliseconds: 450),
     this.duoReflowCurve = const Cubic(0.2, 0, 0, 1),
     this.crossfade = const Duration(milliseconds: 200),
@@ -138,7 +134,6 @@ final class AppMotion {
   /// Reduce-Motion behavior live in the widgets).
   final Duration expand;
   final Duration crossfade;
-  final Duration selectionFade;
   final Duration duoDetailFade;
   final Duration duoDetailEnter;
   final Duration duoDetailReduced;
@@ -146,9 +141,9 @@ final class AppMotion {
   final Curve duoDetailCurve;
   final Curve duoEnterCurve;
   final Duration duoDay;
-  final Curve duoDayCurve;
-  final Duration duoPressIn;
-  final Duration duoPressOut;
+
+  /// The week strip's spring, sampled over [duoDay].
+  Curve get duoDayCurve => _DuoDayCurve(duoDay);
   final Duration duoReflow;
   final Curve duoReflowCurve;
 
@@ -333,17 +328,27 @@ final class AppMotion {
 }
 
 class _DuoDayCurve extends Curve {
-  const _DuoDayCurve();
+  const _DuoDayCurve(this.duration);
+
+  final Duration duration;
+
+  static final _spring = SpringSimulation(
+    const SpringDescription(mass: 1, stiffness: 900, damping: 60),
+    0,
+    1,
+    0,
+  );
 
   @override
   double transformInternal(double t) {
-    final spring = SpringSimulation(
-      const SpringDescription(mass: 1, stiffness: 900, damping: 60),
-      0,
-      1,
-      0,
-    );
-    const seconds = 0.22;
-    return spring.x(t * seconds) / spring.x(seconds);
+    final seconds = duration.inMicroseconds / Duration.microsecondsPerSecond;
+    if (seconds <= 0) return t;
+    return _spring.x(t * seconds) / _spring.x(seconds);
   }
+
+  @override
+  bool operator ==(Object other) => other is _DuoDayCurve && other.duration == duration;
+
+  @override
+  int get hashCode => duration.hashCode;
 }

@@ -40,7 +40,7 @@ PageBarPlacement placement(
 void main() {
   test('a detail route leaves the journal bar horizontal and its native controls visible', () {
     final layout = layoutOf(DisplayWire.flatWide);
-    final role = pagePaneRole(mode: layout.mode, touch: PaneTouch.journal);
+    final role = pagePaneRole(mode: layout.mode, pane: PaneRole.leading);
     expect(role, PagePaneRole.sidebar);
     expect(placement(layout, role), PageBarPlacement.horizontal);
     expect(pageBarCovered(role: role, fullScreenCovered: false), isFalse);

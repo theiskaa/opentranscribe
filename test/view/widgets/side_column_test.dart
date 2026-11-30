@@ -7,6 +7,7 @@ import 'package:opentranscribe/core/models/display_signal.dart';
 import 'package:opentranscribe/core/theming/type_scale.dart';
 import 'package:opentranscribe/core/utils/pane_geometry.dart';
 
+import 'package:opentranscribe/view/widgets/pane_frame.dart';
 import 'package:opentranscribe/view/widgets/side_column.dart';
 
 import '../../support/fake_display_channels.dart';
@@ -87,7 +88,7 @@ void main() {
   });
 
   test('Back precedes the actions below the status cluster', () {
-    final slots = sideColumnSlots(upper, const [Size.square(44), Size.square(44)]);
+    final slots = columnControlSlots(upper, const [Size.square(44), Size.square(44)]);
     expect(slots.first.top, upper.top + AppSpacing.md);
     expect(slots.last.top, slots.first.bottom + AppSpacing.md);
     for (final slot in slots) {
@@ -97,29 +98,53 @@ void main() {
     }
   });
 
-  test('the floating disc rests above the lower slot floor', () {
-    final slot = sideColumnSlots(lower, const [Size.square(AppSizes.fab)], bottom: true).single;
+  test('the floating disc rests on the lower slot floor', () {
+    final slot = columnControlSlots(lower, const [Size.square(AppSizes.fab)], bottom: true).single;
     expect(slot.bottom, lower.bottom);
     expect(slot.center.dx, lower.center.dx);
     expect(slot.top, greaterThanOrEqualTo(lower.top));
   });
 
   test('a physical left column uses the same vertical slots', () {
-    final right = sideColumnSlots(upper, const [Size.square(44)]).single;
-    final left = sideColumnSlots(upper.shift(const Offset(-867, 0)), const [
+    final right = columnControlSlots(upper, const [Size.square(44)]).single;
+    final left = columnControlSlots(upper.shift(const Offset(-867, 0)), const [
       Size.square(44),
     ]).single;
     expect(left, right.shift(const Offset(-867, 0)));
   });
 
   test('an empty bar reserves no control seats', () {
-    expect(sideColumnSlots(upper, const []), isEmpty);
+    expect(columnControlSlots(upper, const []), isEmpty);
   });
 
-  test('a control stays within a slot smaller than its natural size', () {
+  test('a control larger than its slot takes no seat rather than shrinking', () {
     const tiny = Rect.fromLTWH(0, 0, 32, 30);
-    final slot = sideColumnSlots(tiny, const [Size.square(44)]).single;
-    expect(slot, tiny);
+    expect(columnControlSlots(tiny, const [Size.square(44)]), isEmpty);
+  });
+
+  test('the disc rides above the keyboard and gives up its seat once the floor is covered', () {
+    const column = SideColumn(
+      rect: Rect.fromLTRB(867, 0, 951, 669),
+      side: BarSide.right,
+      upperSlot: upper,
+      lowerSlot: lower,
+    );
+    final resting = journalRecordSlot(column);
+    final raised = journalRecordSlot(column, keyboard: 100);
+    expect(raised.bottom, resting.bottom - 100);
+    expect(raised.size, resting.size);
+    expect(journalRecordSlot(column, keyboard: lower.height), Rect.zero);
+  });
+
+  test('a window rect moves into the coordinates of the pane it lays out in', () {
+    const rect = Rect.fromLTWH(500, 40, 44, 44);
+    const scope = PaneScope(
+      pane: Pane(rect: Rect.fromLTWH(460, 0, 491, 669), padding: EdgeInsets.zero),
+      detailRoot: true,
+      child: SizedBox(),
+    );
+    expect(toPaneLocal(rect, scope), const Rect.fromLTWH(40, 40, 44, 44));
+    expect(toPaneLocal(rect, null), rect);
   });
 
   test('column seats skip every measured occlusion without shrinking the touch target', () {

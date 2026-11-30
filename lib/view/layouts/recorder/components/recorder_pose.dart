@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter/semantics.dart';
 
 import 'package:opentranscribe/core/models/pane_layout.dart';
 import 'package:opentranscribe/core/state/theme_cubit.dart';
@@ -19,6 +18,9 @@ Pane recorderPermissionPane(PaneLayout layout) =>
     ? layout.leading
     : Pane(rect: centeredRecorderRegion(layout), padding: EdgeInsets.zero);
 
+/// The phone recorder's blocks: the header across the window, the instrument
+/// and the words down the safe column. Every other arrangement is
+/// [recorderCentered].
 Map<RecorderBlock, Rect> recorderBlockRects(
   PaneLayout layout, {
   required Map<RecorderBlock, double> heights,
@@ -27,79 +29,121 @@ Map<RecorderBlock, Rect> recorderBlockRects(
   Size languageSize = Size.zero,
 }) {
   final recorder = layout.recorder;
-  final column = recorder.arrangement == RecorderArrangement.column;
-  final stacked = recorder.arrangement == RecorderArrangement.stacked;
-  final first = recorder.first;
-  final second = recorder.second ?? first;
+  final safe = recorder.first.expandToInclude(recorder.second ?? recorder.first);
   final window = layout.leading.rect.expandToInclude(layout.detail.rect);
-  final header = Rect.fromLTWH(
-    column ? window.left : first.left,
-    column ? window.top : first.top,
-    column ? window.width : first.width,
-    heights[RecorderBlock.header] ?? 0,
-  );
-  final instrument = stacked ? second : first;
-  final words = column || stacked ? first : second;
-  const inset = AppRecorderLayout.columnInset;
   double height(RecorderBlock block) => heights[block] ?? 0;
-  Rect block(RecorderBlock id, Rect region, double top) =>
-      Rect.fromLTWH(region.left + inset, top, math.max(0, region.width - inset * 2), height(id));
+  const inset = AppRecorderLayout.columnInset;
+  Rect block(RecorderBlock id, double top) =>
+      Rect.fromLTWH(safe.left + inset, top, math.max(0, safe.width - inset * 2), height(id));
 
-  final instrumentTop = stacked ? instrument.top : header.bottom;
+  final header = Rect.fromLTWH(window.left, window.top, window.width, height(RecorderBlock.header));
   final contentHeight =
       height(RecorderBlock.continuing) +
       height(RecorderBlock.wave) +
-      (column ? AppSpacing.lg + height(RecorderBlock.words) : 0);
+      AppSpacing.lg +
+      height(RecorderBlock.words);
   final restingNoticeTop =
-      instrument.bottom -
-      AppSpacing.xl -
-      height(RecorderBlock.controls) -
-      height(RecorderBlock.notice);
+      safe.bottom - AppSpacing.xl - height(RecorderBlock.controls) - height(RecorderBlock.notice);
   final notice = block(
     RecorderBlock.notice,
-    instrument,
-    column ? math.max(restingNoticeTop, instrumentTop + contentHeight) : restingNoticeTop,
+    math.max(restingNoticeTop, header.bottom + contentHeight),
   );
-  final controls = block(RecorderBlock.controls, instrument, notice.bottom);
-  final free = math.max(0, notice.top - instrumentTop - contentHeight);
+  final free = math.max(0, notice.top - header.bottom - contentHeight);
   final continuing = block(
     RecorderBlock.continuing,
-    instrument,
-    instrumentTop +
+    header.bottom +
         free *
             AppRecorderLayout.upperSpace /
             (AppRecorderLayout.upperSpace + AppRecorderLayout.lowerSpace),
   );
-  final wave = block(RecorderBlock.wave, instrument, continuing.bottom);
-  final wordsTop = column
-      ? wave.bottom + AppSpacing.lg
-      : (stacked ? header.bottom : words.top) +
-            math.max(
-              0,
-              (words.bottom - (stacked ? header.bottom : words.top) - height(RecorderBlock.words)) /
-                  2,
-            );
-  final slot = column ? null : layout.sideColumn?.upperSlot;
-  final language = slot != null
-      ? sideColumnSlots(slot, [languageSize]).single
-      : Rect.fromLTWH(
-          direction == TextDirection.ltr
-              ? first.right - AppSpacing.md - languageSize.width
-              : first.left + AppSpacing.md,
-          first.top + (barHeight - languageSize.height) / 2,
-          languageSize.width,
-          languageSize.height,
-        );
+  final wave = block(RecorderBlock.wave, continuing.bottom);
   return {
     RecorderBlock.header: header,
     RecorderBlock.continuing: continuing,
     RecorderBlock.wave: wave,
-    RecorderBlock.words: block(RecorderBlock.words, words, wordsTop),
+    RecorderBlock.words: block(RecorderBlock.words, wave.bottom + AppSpacing.lg),
     RecorderBlock.notice: notice,
-    RecorderBlock.controls: controls,
-    RecorderBlock.language: language,
+    RecorderBlock.controls: block(RecorderBlock.controls, notice.bottom),
+    RecorderBlock.language: recorderLanguageRect(
+      layout,
+      size: languageSize,
+      barHeight: barHeight,
+      direction: direction,
+    ),
   };
 }
+
+/// The language control's seat: atop the side column when the recorder
+/// arranges its blocks across the display, else at the trailing end of the
+/// recorder's bar.
+Rect recorderLanguageRect(
+  PaneLayout layout, {
+  required Size size,
+  required double barHeight,
+  required TextDirection direction,
+}) {
+  final side = layout.sideColumn;
+  if (side != null && layout.recorder.arrangement != RecorderArrangement.column) {
+    final seat = columnControlSlots(side.upperSlot, [size], occlusions: side.occlusions);
+    if (seat.isNotEmpty) return seat.single;
+  }
+  final first = layout.recorder.first;
+  return Rect.fromLTWH(
+    direction == TextDirection.ltr
+        ? first.right - AppSpacing.md - size.width
+        : first.left + AppSpacing.md,
+    first.top + (barHeight - size.height) / 2,
+    size.width,
+    size.height,
+  );
+}
+
+/// Whether the recorder lays out as one centred stack: on the Duo's inner
+/// display at regular width, and wherever the layout arranges its blocks
+/// across the display, which only the centred stack draws.
+bool recorderCentered({
+  required bool innerDisplay,
+  required bool regular,
+  required RecorderArrangement arrangement,
+}) => (innerDisplay && regular) || arrangement != RecorderArrangement.column;
+
+/// [recorderCentered] for the window [context] lays out in.
+bool recorderCenteredOf(BuildContext context) {
+  final panes = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout);
+  return panes != null &&
+      recorderCentered(
+        innerDisplay: panes.innerDisplay,
+        regular: panes.regular,
+        arrangement: panes.layout.recorder.arrangement,
+      );
+}
+
+/// The blocks of the Duo recorder's one centered stack, top to bottom.
+const centeredRecorderOrder = [
+  RecorderBlock.header,
+  RecorderBlock.continuing,
+  RecorderBlock.wave,
+  RecorderBlock.words,
+  RecorderBlock.notice,
+  RecorderBlock.controls,
+];
+
+/// The one column every block of the Duo recorder shares: the phone
+/// recorder's inset, never wider than the widest phone's, centred in [region].
+Rect centeredRecorderColumn(Rect region) {
+  final width = math.min(
+    AppRecorderLayout.contentWidth,
+    math.max(0.0, region.width - AppRecorderLayout.columnInset * 2),
+  );
+  return Rect.fromLTWH(region.center.dx - width / 2, region.top, width, region.height);
+}
+
+/// The space above [block] in the centred stack.
+double centeredRecorderGap(RecorderBlock block) => switch (block) {
+  RecorderBlock.continuing || RecorderBlock.notice => AppSpacing.xxxl,
+  RecorderBlock.words => AppSpacing.lg,
+  _ => 0,
+};
 
 class RecorderPose extends StatefulWidget {
   const RecorderPose({
@@ -133,14 +177,8 @@ class _RecorderPoseState extends State<RecorderPose> {
 
   @override
   Widget build(BuildContext context) {
-    final tracker = PaneLayoutScope.of(context);
-    final layout = PaneGlide.layoutOf(context);
-    final media = tracker.media;
-    final column = layout.recorder.arrangement == RecorderArrangement.column;
-    final headerMedia = column
-        ? media
-        : paneMediaData(media, Pane(rect: layout.recorder.first, padding: EdgeInsets.zero));
-    final bodyMedia = column ? safeSidesData(media) : headerMedia;
+    final tracker = PaneLayoutScope.trackerOf(context);
+    final media = windowMediaOf(context, tracker);
     final blocks = {
       RecorderBlock.header: widget.header,
       RecorderBlock.continuing: widget.continuing,
@@ -150,54 +188,49 @@ class _RecorderPoseState extends State<RecorderPose> {
       RecorderBlock.controls: widget.controls,
       RecorderBlock.language: widget.language,
     };
-    Widget child(RecorderBlock block, MediaQueryData data) => KeyedSubtree(
-      key: _keys[block],
-      child: MediaQuery(data: data, child: blocks[block]!),
-    );
     if (widget.centered) {
-      final region = PaneGlide.recorderRegionOf(context);
-      final contentMedia = paneMediaData(media, Pane(rect: region, padding: EdgeInsets.zero));
-      final language = recorderBlockRects(
-        layout,
-        heights: const {},
-        barHeight: context.theme.topBar.height,
-        direction: Directionality.of(context),
-        languageSize: const Size.square(AppSizes.barControl),
-      )[RecorderBlock.language]!;
+      // Laid out on the target region once; only its frame glides.
+      final contentMedia = paneMediaData(
+        media,
+        Pane(rect: centeredRecorderRegion(tracker.layout), padding: EdgeInsets.zero),
+      );
+      final barHeight = context.theme.topBar.height;
+      final direction = Directionality.of(context);
       return Stack(
         children: [
           const SideColumnGround(window: true),
-          Positioned.fromRect(
-            rect: region,
+          PaneGlidePositioned(
+            rectOf: (reflow) => reflow.recorderRegion,
+            // Centered content keeps its center while the region grows or
+            // shrinks, where a leading edge would jump it at the glide's start.
+            alignment: Alignment.center,
+            ground: context.theme.screens.recorder,
             child: LayoutBuilder(
               builder: (context, constraints) => SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xxxl,
-                  vertical: AppRecorderLayout.verticalInset,
-                ),
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: math.max(
-                      0,
-                      constraints.maxHeight - AppRecorderLayout.verticalInset * 2,
-                    ),
-                  ),
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: AppRecorderLayout.contentWidth),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          child(RecorderBlock.header, contentMedia),
-                          child(RecorderBlock.continuing, contentMedia),
-                          child(RecorderBlock.wave, contentMedia),
-                          const SizedBox(height: AppSpacing.lg),
-                          child(RecorderBlock.words, contentMedia),
-                          const SizedBox(height: AppSpacing.xxxl),
-                          child(RecorderBlock.notice, contentMedia),
-                          child(RecorderBlock.controls, contentMedia),
-                        ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppRecorderLayout.verticalInset,
+                      ),
+                      child: SizedBox(
+                        width: centeredRecorderColumn(Offset.zero & constraints.biggest).width,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final block in centeredRecorderOrder) ...[
+                              if (centeredRecorderGap(block) > 0)
+                                SizedBox(height: centeredRecorderGap(block)),
+                              _PoseBlock(
+                                key: _keys[block],
+                                media: contentMedia,
+                                child: blocks[block]!,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -205,10 +238,24 @@ class _RecorderPoseState extends State<RecorderPose> {
               ),
             ),
           ),
-          Positioned.fromRect(rect: language, child: child(RecorderBlock.language, media)),
+          PaneGlidePositioned(
+            rectOf: (reflow) => recorderLanguageRect(
+              reflow.layout,
+              size: const Size.square(AppSizes.barControl),
+              barHeight: barHeight,
+              direction: direction,
+            ),
+            child: _PoseBlock(
+              key: _keys[RecorderBlock.language],
+              media: media,
+              child: widget.language,
+            ),
+          ),
         ],
       );
     }
+    final layout = PaneGlide.of(context).shown.layout;
+    final body = safeSidesData(media);
     return Stack(
       children: [
         const SideColumnGround(window: true),
@@ -222,21 +269,31 @@ class _RecorderPoseState extends State<RecorderPose> {
             for (final block in RecorderBlock.values)
               LayoutId(
                 id: block,
-                child: block == RecorderBlock.language
-                    ? Semantics(
-                        container: !column && layout.sideColumn != null,
-                        sortKey: !column && layout.sideColumn != null
-                            ? const OrdinalSortKey(2)
-                            : null,
-                        child: child(block, media),
-                      )
-                    : child(block, block == RecorderBlock.header ? headerMedia : bodyMedia),
+                child: _PoseBlock(
+                  key: _keys[block],
+                  media: block == RecorderBlock.header || block == RecorderBlock.language
+                      ? media
+                      : body,
+                  child: blocks[block]!,
+                ),
               ),
           ],
         ),
       ],
     );
   }
+}
+
+/// One recorder block under the media it lays out with, keyed so it keeps its
+/// state when the pose moves it.
+class _PoseBlock extends StatelessWidget {
+  const _PoseBlock({required this.media, required this.child, super.key});
+
+  final MediaQueryData media;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(data: media, child: child);
 }
 
 class _RecorderPoseLayout extends MultiChildLayoutDelegate {

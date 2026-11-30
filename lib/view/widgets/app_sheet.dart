@@ -34,7 +34,7 @@ Future<T?> showAppSheet<T>(
   final motion = context.motionNow;
   final reduce =
       context.getInheritedWidgetOfExactType<MediaQuery>()?.data.disableAnimations ?? false;
-  final sourcePane = context.getInheritedWidgetOfExactType<PaneScope>()?.touch;
+  final opener = context.getInheritedWidgetOfExactType<PaneScope>();
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: true,
@@ -42,7 +42,8 @@ Future<T?> showAppSheet<T>(
     barrierColor: context.themeNow.barrier,
     transitionDuration: motion.sheetScrim,
     pageBuilder: (context, animation, secondaryAnimation) => _AppSheetFrame(
-      sourcePane: sourcePane,
+      opener: opener?.role,
+      journalContent: opener?.journalContent ?? false,
       child: _SheetBody(
         builder: builder,
         inset: inset,
@@ -56,43 +57,56 @@ Future<T?> showAppSheet<T>(
   );
 }
 
+/// Where a sheet's panel sits: a capped bottom sheet in its pane on the Duo's
+/// inner display in every pose ([duoInnerDisplay]), the whole region (a
+/// phone's or the cover's window, beneath any status column) everywhere else.
+Rect appSheetRegion({required bool innerDisplay, required SheetReflow sheet}) =>
+    innerDisplay ? duoSheetFrame(region: sheet.region, padding: sheet.padding) : sheet.region;
+
+/// The pane a sheet belongs to, from the role of what opened it: the journal
+/// lives in the detail pane in split and in the leading one otherwise, so a
+/// sheet opened from it follows it across an unfold.
+PaneRole? sheetSource({
+  required PaneRole? opener,
+  required bool journalContent,
+  required PaneMode mode,
+}) => journalContent ? (mode == PaneMode.split ? PaneRole.detail : PaneRole.leading) : opener;
+
 class _AppSheetFrame extends StatelessWidget {
-  const _AppSheetFrame({required this.child, this.sourcePane});
+  const _AppSheetFrame({required this.child, required this.journalContent, this.opener});
 
   final Widget child;
-  final PaneTouch? sourcePane;
+  final PaneRole? opener;
+  final bool journalContent;
 
   @override
   Widget build(BuildContext context) {
-    final panes = PaneLayoutScope.maybeOf(context);
-    if (panes == null) return ModalFrame(sourcePane: sourcePane, child: child);
-    final sheet = PaneGlide.sheetOf(context, source: sourcePane);
-    // The cover's sheet background extends beneath the status column.
-    final region = panes.cover
-        ? sheet.region
-        : duoSheetFrame(region: sheet.region, padding: sheet.padding);
-    // A fold can become active while the sheet is still gliding off its band.
-    final pane = panes.layout.fold == null
-        ? null
-        : duoSheetRegion(layout: panes.layout, source: sourcePane, window: panes.media.size);
-    return ClipRect(
-      clipBehavior: pane == null ? Clip.none : Clip.hardEdge,
-      clipper: pane == null ? null : _SheetPaneClipper(pane),
-      child: ModalFrame(region: region, sourcePane: sourcePane, child: child),
+    final panes = PaneLayoutScope.maybeTrackerOf(context);
+    if (panes == null) {
+      return ModalFrame(
+        region: Offset.zero & MediaQuery.sizeOf(context),
+        sourcePane: opener,
+        child: child,
+      );
+    }
+    final source = sheetSource(
+      opener: opener,
+      journalContent: journalContent,
+      mode: panes.layout.mode,
+    );
+    final glide = PaneGlide.of(context);
+    Rect regionOf(PaneReflow reflow) =>
+        appSheetRegion(innerDisplay: panes.innerDisplay, sheet: reflow.sheetFor(source));
+    // The panel lays out once in its target region and is clipped to the
+    // region as it glides, so it never slices on a target it has not reached.
+    return ModalFrame(
+      region: regionOf(glide.target),
+      frame: regionOf(glide.shown),
+      alignment: Alignment.bottomCenter,
+      sourcePane: source,
+      child: child,
     );
   }
-}
-
-class _SheetPaneClipper extends CustomClipper<Rect> {
-  const _SheetPaneClipper(this.pane);
-
-  final Rect pane;
-
-  @override
-  Rect getClip(Size size) => pane;
-
-  @override
-  bool shouldReclip(_SheetPaneClipper oldClipper) => pane != oldClipper.pane;
 }
 
 /// The exit spring's target, past fully-offscreen on purpose: the route's
@@ -378,7 +392,7 @@ class _SheetBodyState extends State<_SheetBody>
     );
     final screenHeight = MediaQuery.sizeOf(context).height;
     final padding = MediaQuery.paddingOf(context);
-    final layout = PaneLayoutScope.maybeOf(context)?.layout;
+    final layout = PaneLayoutScope.maybeTrackerOf(context, PaneAspect.layout)?.layout;
     final paneSheet = layout?.mode == PaneMode.split || layout?.fold != null;
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     // A drop while the route itself moves is never a teardown: a sheet opening
